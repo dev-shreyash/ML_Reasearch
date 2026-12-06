@@ -1,14 +1,15 @@
 """Anonymous Student Wellbeing Screening Prototype (Streamlit).
 
 Supports full English, Marathi, and Hindi localization across all headings,
-18 non-clinical questions (Q1-Q18), and answer options aligned 1-to-1 with
-`model_columns.pkl`, with deterministic Tele-MANAS crisis safety routing.
+18 non-clinical questions (Q1-Q18), animated result cards, guided 4-7-8
+breathing UX, and deterministic Tele-MANAS crisis safety routing.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 import sys
+import time
 from typing import Any, Dict, List, Tuple
 
 import joblib
@@ -38,6 +39,177 @@ from model.feature_engineering import (
 )
 
 ARTIFACTS_DIR = ROOT_DIR / "model" / "artifacts"
+
+
+def inject_custom_css() -> None:
+    """Inject clean animations and accessible result-card styling."""
+    st.markdown(
+        """
+        <style>
+        @keyframes fadeSlideUp {
+            from { opacity: 0; transform: translateY(14px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes growBar {
+            from { width: 0%; }
+            to { width: var(--target-w); }
+        }
+        @keyframes pulseAlert {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.28); }
+            50% { box-shadow: 0 0 0 10px rgba(220, 38, 38, 0.0); }
+        }
+        @keyframes breatheCircle {
+            0%   { transform: scale(0.76); background: rgba(56, 189, 248, 0.25); }
+            21%  { transform: scale(1.16); background: rgba(14, 165, 233, 0.45); }
+            58%  { transform: scale(1.16); background: rgba(20, 184, 166, 0.45); }
+            100% { transform: scale(0.76); background: rgba(56, 189, 248, 0.25); }
+        }
+        .wb-hero {
+            padding: 1.2rem 1.4rem;
+            border-radius: 14px;
+            background: linear-gradient(135deg, rgba(14, 116, 144, 0.12), rgba(59, 130, 246, 0.09));
+            border: 1px solid rgba(56, 189, 248, 0.28);
+            margin-bottom: 1rem;
+            animation: fadeSlideUp 0.45s ease-out both;
+        }
+        .wb-hero h1 {
+            margin: 0 0 0.3rem 0;
+            font-size: 1.75rem;
+            line-height: 1.25;
+        }
+        .wb-hero p {
+            margin: 0;
+            opacity: 0.88;
+            font-size: 0.95rem;
+        }
+        .wb-result-card {
+            padding: 1.35rem 1.45rem;
+            border-radius: 16px;
+            margin: 0.9rem 0 1.1rem 0;
+            animation: fadeSlideUp 0.5s ease-out both;
+        }
+        .wb-tier-0 {
+            background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(5, 150, 105, 0.08));
+            border: 1.5px solid rgba(16, 185, 129, 0.55);
+        }
+        .wb-tier-1 {
+            background: linear-gradient(135deg, rgba(245, 158, 11, 0.15), rgba(217, 119, 6, 0.08));
+            border: 1.5px solid rgba(245, 158, 11, 0.6);
+        }
+        .wb-tier-2 {
+            background: linear-gradient(135deg, rgba(239, 68, 68, 0.16), rgba(185, 28, 28, 0.09));
+            border: 1.5px solid rgba(239, 68, 68, 0.72);
+            animation: fadeSlideUp 0.5s ease-out both, pulseAlert 2.6s ease-in-out infinite;
+        }
+        .wb-badge {
+            display: inline-block;
+            padding: 0.28rem 0.75rem;
+            border-radius: 999px;
+            font-weight: 700;
+            font-size: 0.85rem;
+            letter-spacing: 0.02em;
+            margin-bottom: 0.5rem;
+        }
+        .wb-badge-0 { background: rgba(16, 185, 129, 0.22); color: #10b981; }
+        .wb-badge-1 { background: rgba(245, 158, 11, 0.22); color: #f59e0b; }
+        .wb-badge-2 { background: rgba(239, 68, 68, 0.22); color: #ef4444; }
+        .wb-override-pill {
+            display: inline-block;
+            margin-left: 0.5rem;
+            padding: 0.25rem 0.65rem;
+            border-radius: 999px;
+            font-size: 0.78rem;
+            font-weight: 600;
+            background: rgba(239, 68, 68, 0.2);
+            border: 1px solid rgba(239, 68, 68, 0.5);
+        }
+        .wb-prob-wrap {
+            padding: 1rem 1.2rem;
+            border-radius: 14px;
+            border: 1px solid rgba(148, 163, 184, 0.25);
+            background: rgba(148, 163, 184, 0.05);
+            margin-bottom: 1rem;
+            animation: fadeSlideUp 0.6s ease-out both;
+        }
+        .wb-bar-row { margin: 0.55rem 0; }
+        .wb-bar-head {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.9rem;
+            font-weight: 600;
+            margin-bottom: 0.22rem;
+        }
+        .wb-bar-track {
+            height: 11px;
+            border-radius: 999px;
+            background: rgba(148, 163, 184, 0.22);
+            overflow: hidden;
+        }
+        .wb-bar-fill {
+            height: 100%;
+            border-radius: 999px;
+            animation: growBar 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .wb-tip-card {
+            padding: 0.78rem 1rem;
+            border-radius: 11px;
+            border-left: 4px solid #0ea5e9;
+            background: rgba(14, 165, 233, 0.08);
+            margin-bottom: 0.55rem;
+            font-size: 0.93rem;
+            animation: fadeSlideUp 0.7s ease-out both;
+        }
+        .wb-helpline-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+            gap: 0.75rem;
+            margin: 0.75rem 0 1rem 0;
+            animation: fadeSlideUp 0.65s ease-out both;
+        }
+        .wb-helpline-card {
+            padding: 0.95rem 1rem;
+            border-radius: 12px;
+            border: 1px solid rgba(239, 68, 68, 0.45);
+            background: rgba(239, 68, 68, 0.08);
+        }
+        .wb-helpline-card h4 { margin: 0 0 0.25rem 0; font-size: 1rem; }
+        .wb-helpline-card p { margin: 0 0 0.55rem 0; font-size: 0.86rem; opacity: 0.9; }
+        .wb-call-link {
+            display: inline-block;
+            padding: 0.34rem 0.75rem;
+            border-radius: 8px;
+            background: #dc2626;
+            color: #ffffff !important;
+            text-decoration: none;
+            font-weight: 600;
+            font-size: 0.84rem;
+        }
+        .wb-breathe-box {
+            text-align: center;
+            padding: 1.1rem;
+            border-radius: 14px;
+            border: 1px solid rgba(56, 189, 248, 0.35);
+            background: rgba(14, 165, 233, 0.06);
+            margin: 0.85rem 0 1rem 0;
+            animation: fadeSlideUp 0.75s ease-out both;
+        }
+        .wb-breathe-circle {
+            width: 88px;
+            height: 88px;
+            margin: 0.9rem auto;
+            border-radius: 50%;
+            border: 2px solid rgba(14, 165, 233, 0.75);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 0.9rem;
+            animation: breatheCircle 19s ease-in-out infinite;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 def load_artifacts(art_dir: Path = ARTIFACTS_DIR) -> Tuple[Any, Any, List[str]]:
@@ -91,14 +263,124 @@ def predict_wellbeing(user_inputs: Dict[str, Any], art_dir: Path = ARTIFACTS_DIR
     }
 
 
+def build_personalized_tips(payload: Dict[str, Any], tr: Dict[str, str], tier: int) -> List[str]:
+    """Generate actionable non-clinical tips tailored to the user's lifestyle inputs."""
+    tips: List[str] = []
+    sleep_hrs = float(str(payload["q6_sleep"]).split()[0])
+    avg_stress = (
+        float(payload["q9_acad_pressure"])
+        + float(payload["q10_fin_stress"])
+        + float(payload["q11_peer_stress"])
+    ) / 3.0
+    if sleep_hrs < 6.0:
+        tips.append(tr["tip_sleep"])
+    if payload["q8_exercise"] in ("0 days (Rarely or never)", "1 to 2 days per week"):
+        tips.append(tr["tip_exercise"])
+    if avg_stress >= 6.5 or tier >= 1:
+        tips.append(tr["tip_stress"])
+    if tier >= 1 or payload["q14_crisis_reach"].startswith("No One"):
+        tips.append(tr["tip_connect"])
+    if not tips:
+        tips.append(tr["tip_healthy"])
+    return tips
+
+
+def render_result_dashboard(result: Dict[str, Any], payload: Dict[str, Any], lang: str, tr: Dict[str, str]) -> None:
+    """Render animated risk banner, probability bars, breathing UX, and helpline cards."""
+    tier = result["final_tier"]
+    localized_tier = RISK_LABELS_I18N[tier][lang]
+    tier_msg = tr["low_msg"] if tier == 0 else (tr["mod_msg"] if tier == 1 else tr["high_msg"])
+    override_html = f'<span class="wb-override-pill">{tr["override_badge"]}</span>' if result["override_triggered"] else ""
+
+    st.markdown(
+        f"""
+        <div class="wb-result-card wb-tier-{tier}">
+            <div>
+                <span class="wb-badge wb-badge-{tier}">{localized_tier}</span>
+                {override_html}
+            </div>
+            <p style="margin:0.25rem 0 0 0; font-size:1.02rem; line-height:1.5;">{tier_msg}</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # Animated probability breakdown bars
+    bar_colors = {0: "#10b981", 1: "#f59e0b", 2: "#ef4444"}
+    prob_keys = [(0, "Low Risk"), (1, "Moderate Risk"), (2, "High Risk")]
+    bars_html = [f'<div class="wb-prob-wrap"><div style="font-weight:700;margin-bottom:0.55rem;">{tr["prob_hdr"]}</div>']
+    for idx, key in prob_keys:
+        pct = round(float(result["probabilities"][key]) * 100.0, 1)
+        lbl = RISK_LABELS_I18N[idx][lang]
+        bars_html.append(
+            f'<div class="wb-bar-row">'
+            f'<div class="wb-bar-head"><span>{lbl}</span><span>{pct:.1f}%</span></div>'
+            f'<div class="wb-bar-track"><div class="wb-bar-fill" style="--target-w:{pct:.1f}%;background:{bar_colors[idx]};"></div></div>'
+            f'</div>'
+        )
+    bars_html.append("</div>")
+    st.markdown("".join(bars_html), unsafe_allow_html=True)
+
+    # Helpline cards for High Risk
+    if tier == 2:
+        st.markdown(f"### {tr['helpline_hdr']}")
+        st.markdown(
+            f"""
+            <div class="wb-helpline-grid">
+                <div class="wb-helpline-card">
+                    <h4>Tele-MANAS (Govt. of India)</h4>
+                    <p>24/7 Free, Multilingual Support<br/><strong>14416 / 1800-891-4416</strong></p>
+                    <a class="wb-call-link" href="tel:14416">{tr["call_btn"]}: 14416</a>
+                </div>
+                <div class="wb-helpline-card">
+                    <h4>Vandrevala Foundation</h4>
+                    <p>24/7 Confidential Helpline<br/><strong>+91 9999 666 555</strong></p>
+                    <a class="wb-call-link" href="tel:+919999666555">{tr["call_btn"]}: +91 9999 666 555</a>
+                </div>
+                <div class="wb-helpline-card">
+                    <h4>iCall (TISS Mumbai)</h4>
+                    <p>Mon-Sat, 8 AM - 10 PM<br/><strong>9152987821</strong></p>
+                    <a class="wb-call-link" href="tel:9152987821">{tr["call_btn"]}: 9152987821</a>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    # Personalized wellbeing tips
+    st.markdown(f"#### {tr['tips_hdr']}")
+    for tip in build_personalized_tips(payload, tr, tier):
+        st.markdown(f'<div class="wb-tip-card">{tip}</div>', unsafe_allow_html=True)
+
+    # Guided 4-7-8 animated calming breath widget
+    if tier >= 1:
+        st.markdown(
+            f"""
+            <div class="wb-breathe-box">
+                <div style="font-weight:700;font-size:1.02rem;">{tr["breathe_hdr"]}</div>
+                <div style="font-size:0.88rem;opacity:0.85;margin-top:0.2rem;">{tr["breathe_sub"]}</div>
+                <div class="wb-breathe-circle">{tr["breathe_label"]}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    with st.expander(tr["audit_hdr"]):
+        st.json(result)
+
+
 def render_app() -> None:
     st.set_page_config(page_title="Student Wellbeing Check-In", page_icon="🧠", layout="centered")
+    inject_custom_css()
+
     lang = st.sidebar.selectbox("Language / भाषा", list(UI_TEXT.keys()))
     tr = UI_TEXT[lang]
     fmt = lambda opt: translate_option(opt, lang)
 
-    st.title(tr["title"])
-    st.caption(tr["subtitle"])
+    st.markdown(
+        f'<div class="wb-hero"><h1>{tr["title"]}</h1><p>{tr["subtitle"]}</p></div>',
+        unsafe_allow_html=True,
+    )
     st.info(tr["privacy"])
 
     if not (ARTIFACTS_DIR / "xgboost_optimized_model.pkl").exists():
@@ -141,7 +423,7 @@ def render_app() -> None:
         q17_comfort = st.slider(tr["q17"], 0, 100, 70, step=5)
         q18_features = st.multiselect(tr["q18"], [opt for _, opt in FEATURE_OPTIONS], format_func=fmt)
 
-        submitted = st.form_submit_button(tr["submit"], type="primary")
+        submitted = st.form_submit_button(tr["submit"], type="primary", use_container_width=True)
 
     if submitted:
         payload = {
@@ -153,21 +435,10 @@ def render_app() -> None:
             "q14_crisis_reach": q14_crisis_reach, "q15_counselor": q15_counselor,
             "q16_barriers": q16_barriers, "q17_comfort": q17_comfort, "q18_features": q18_features,
         }
-        result = predict_wellbeing(payload)
-        tier = result["final_tier"]
-        localized_tier = RISK_LABELS_I18N[tier][lang]
-
-        if tier == 0:
-            st.success(f"**{localized_tier}**: {tr['low_msg']}")
-        elif tier == 1:
-            st.warning(f"**{localized_tier}**: {tr['mod_msg']}")
-        else:
-            st.error(f"**{localized_tier}**: {tr['high_msg']}")
-            st.markdown(f"### {tr['helpline_hdr']}")
-            st.markdown(tr["helpline_lines"])
-
-        with st.expander(tr["audit_hdr"]):
-            st.json(result)
+        with st.spinner(tr["analyzing"]):
+            time.sleep(0.35)
+            result = predict_wellbeing(payload)
+        render_result_dashboard(result, payload, lang, tr)
 
     st.caption(tr["disclaimer"])
 

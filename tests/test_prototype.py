@@ -8,8 +8,8 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.app import evaluate_safety_override, load_artifacts, predict_wellbeing
-from app.translations import LANG_HI, LANG_MR, OPTION_I18N, UI_TEXT, translate_option
+from app.app import build_personalized_tips, evaluate_safety_override, load_artifacts, predict_wellbeing
+from app.translations import LANG_EN, LANG_HI, LANG_MR, OPTION_I18N, UI_TEXT, translate_option
 from model.feature_engineering import (
     ACADEMIC_LEVEL_MAP,
     BARRIER_OPTIONS,
@@ -91,9 +91,15 @@ class TestWellbeingPrototype(unittest.TestCase):
             + [opt for _, opt in BARRIER_OPTIONS]
             + [opt for _, opt in FEATURE_OPTIONS]
         )
-        for q_key in [f"q{i}" for i in range(1, 19)]:
-            self.assertNotEqual(UI_TEXT[LANG_MR][q_key], UI_TEXT["English"][q_key])
-            self.assertNotEqual(UI_TEXT[LANG_HI][q_key], UI_TEXT["English"][q_key])
+        for key in [f"q{i}" for i in range(1, 19)] + [
+            "analyzing", "prob_hdr", "override_badge", "tips_hdr",
+            "breathe_hdr", "breathe_sub", "breathe_label", "call_btn",
+            "tip_sleep", "tip_exercise", "tip_stress", "tip_connect", "tip_healthy",
+        ]:
+            self.assertNotEqual(UI_TEXT[LANG_MR][key], UI_TEXT[LANG_EN][key])
+            self.assertNotEqual(UI_TEXT[LANG_HI][key], UI_TEXT[LANG_EN][key])
+        tips = build_personalized_tips(sample_payload(high_stress=True), UI_TEXT[LANG_MR], tier=2)
+        self.assertGreaterEqual(len(tips), 3)
         for opt in all_canonical_options:
             self.assertIn(opt, OPTION_I18N)
             self.assertTrue(translate_option(opt, LANG_MR).strip())
