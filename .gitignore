@@ -10,9 +10,10 @@ env/
 # Jupyter / Colab
 .ipynb_checkpoints/
 
-# Word lock/temp files
+# Word / LibreOffice lock/temp files
 ~$*.docx
 ~$*.xlsx
+.~lock.*
 
 # OS / Editor
 .DS_Store
