@@ -20,6 +20,7 @@ class TestStaticAndCSVParity(unittest.TestCase):
             "app/app.py",
             "app/translations.py",
             "docs/build_report_from_template.py",
+            "docs/build_presentation.py",
             "tests/test_prototype.py",
         ]:
             src = (BASE_DIR / rel).read_text(encoding="utf-8")

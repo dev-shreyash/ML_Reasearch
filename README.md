@@ -31,7 +31,10 @@ Key design guarantees:
 │   ├── Research Report format updated.docx      # Official NMITD MCA report format template
 │   ├── MCA_Research_Project.docx                # Initial synopsis/draft document
 │   ├── MCA_Research_Report_Final.docx           # Completed 12-chapter MCA research report
+│   ├── MCA_Research_Presentation.pptx           # Interactive, animated 12-slide presentation deck
 │   ├── build_report_from_template.py            # OOXML report generator cloning official template
+│   ├── build_presentation.py                    # Pure-Python OOXML animated presentation builder
+│   ├── presentation_assets/                     # Custom editorial and abstract slide visuals
 │   └── PROJECT_PLAN_AND_ACTION_LOG.md           # Execution plan and action log
 ├── model/
 │   ├── __init__.py

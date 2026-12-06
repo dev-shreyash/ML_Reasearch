@@ -18,7 +18,7 @@ COPY app/ ./app/
 COPY model/ ./model/
 COPY data/ ./data/
 COPY tests/ ./tests/
-COPY docs/build_report_from_template.py ./docs/
+COPY docs/*.py ./docs/
 
 EXPOSE 8501
 
