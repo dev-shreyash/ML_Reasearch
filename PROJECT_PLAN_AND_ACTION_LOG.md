@@ -1,0 +1,47 @@
+# MCA Research Project — Execution Plan & Live Action Log
+
+**Project:** Anonymous Student Wellbeing Check-In & ML Screening Prototype (*ManasSetu*)  
+**Title:** Early Mental Health Screening and Barrier Analysis for College Students in Rural and Semi-Urban Areas Using Machine Learning  
+**Institution:** DES's Navinchandra Mehta Institute of Technology and Development (NMITD), University of Mumbai  
+**Author:** Shreyash Bhosale (Group 12)  
+**Target Completion:** December 6, 2026  
+
+---
+
+## Execution Plan
+
+1. **Dataset Inspection & Schema Lock (`N = 170` rows -> `N = 169` complete valid records)**
+   - Audit all 25 columns (`A:Y`) in `Copy of Student Wellbeing Survey Responses - Form responses 1.csv`, remove incomplete row `117`, and verify exact response categories.
+2. **Leak-Free ML Pipeline (`train_pipeline.py` & `MCA_Research_analysis_model.ipynb`)**
+   - Compute `PHQ2_Score`, `GAD2_Score`, `PHQ4_Total`, and `Risk_Level` (`0 = Low`, `1 = Moderate`, `2 = High`) strictly from `Q19–Q22`, then drop `Timestamp`, `Consent`, and `Q19–Q23` from `X`.
+   - Split multi-select checkbox columns (`Q13`, `Q16`, `Q18`) into clean individual indicator columns (eliminating the 91-feature dummy explosion from the earlier draft notebook).
+   - Run Chi-Square ($\chi^2$) / Fisher's Exact barrier & prevalence tests (`H1`: Rural/Semi-Urban vs. Urban) with Cramér's $V$.
+   - Benchmark **Logistic Regression**, **SVM (RBF)**, **Random Forest**, and **XGBoost** using `StratifiedKFold(n_splits=5)` with `StandardScaler` + `SMOTE` **inside** each CV fold (`imblearn.pipeline.Pipeline`), plus a stratified 80/20 held-out test set.
+   - Generate SHAP explainability plots, ROC curves, confusion matrix, and EDA charts; export `.pkl` artifacts and `metrics_summary.json`.
+3. **Google Colab Execution**
+   - Upload the dataset and updated `MCA_Research_analysis_model.ipynb` to Google Drive (`Colab Notebooks/`), execute all cells in Google Colab, and sync verified outputs/charts/models back to this workspace.
+4. **Multilingual Streamlit Prototype (`app.py`) & Automated Verification (`tests/test_prototype.py`)**
+   - Expose all 18 non-clinical predictors (`Q1–Q18`) aligned 1-to-1 with `model_columns.pkl`, English/Marathi/Hindi UI toggles, and deterministic Tele-MANAS (`14416` / `1800-891-4416`), Vandrevala Foundation, and iCall TISS crisis routing.
+5. **Final NMITD MCA Research Report (`MCA_Research_Report_Final.docx`)**
+   - Clone `Research Report format updated.docx` byte-for-byte via OOXML/XML (`build_report_from_template.py`) preserving exact NMITD formatting, margins, Times New Roman sizes, embedded logos/OLE objects, Title Page, Project Certificate, Index, and all 12 chapters grounded strictly in verified Colab results and real peer-reviewed references.
+
+---
+
+## Live Action Log
+
+- **[2026-12-06 14:15 IST]** Connected Google Drive plugin (`bhosaleshreyash2@gmail.com`) and located existing Drive notebook `MCA_Research_analysis_model.ipynb` (`110s1yQGKL8SGBjWVCdjTCArgMCCGrusA`) and 170-response sheets.
+- **[2026-12-06 14:18 IST]** Confirmed local 170-row CSV (`Copy of Student Wellbeing Survey Responses - Form responses 1.csv`) and Excel (`Copy of Student Wellbeing Survey Responses.xlsx`) in workspace; identified Row `117` as empty/incomplete (`N = 169` valid PHQ-4 records).
+- **[2026-12-06 14:19 IST]** Verified foundational peer-reviewed references (Kroenke et al. 2009, Löwe et al. 2010, Kroenke et al. 2001, PMC9210532, PMC12022873, PMC12468826, PMC10513116, PMC12221267, Chawla et al. 2002, Chen & Guestrin 2016, Lundberg & Lee 2017, Breiman 2001, Cortes & Vapnik 1995, MoHFW Tele-MANAS).
+- **[2026-12-06 14:20 IST]** Initialized `PROJECT_PLAN_AND_ACTION_LOG.md` and started full 25-column schema inspection.
+- **[2026-12-06 14:22 IST]** Verified zero-unmatched multi-select options across all 169 valid survey rows (`Q13`, `Q16`, `Q18`).
+- **[2026-12-06 14:24 IST]** Authored `feature_engineering.py` (51 leak-free predictors from `Q1–Q18`), `train_pipeline.py` (5-fold Stratified CV with SMOTE inside `imblearn.pipeline.Pipeline`, Chi-Square/Fisher/Kruskal barrier tests, SHAP, and `.pkl`/`.json` export), and self-contained 7-cell `MCA_Research_analysis_model.ipynb`.
+- **[2026-12-06 14:26 IST]** Authored `app.py` (English/Marathi/Hindi Streamlit screening prototype with deterministic Tele-MANAS/Vandrevala/iCall crisis override), `requirements.txt`, and `tests/test_prototype.py`.
+- **[2026-12-06 14:27 IST]** Uploaded `Copy of Student Wellbeing Survey Responses - Form responses 1.csv` (`1cJAS48NFX6o9sf5XEVavBx3ROlnegIQX`) and updated `MCA_Research_analysis_model.ipynb` (`110s1yQGKL8SGBjWVCdjTCArgMCCGrusA`) in Drive `Colab Notebooks/`.
+- **[2026-12-06 14:29 IST]** Browser subagent blocked connecting to Chrome (`DevToolsActivePort` not found at `/home/shreyash/.config/google-chrome/DevToolsActivePort`); awaiting user to either enable Chrome remote debugging (`chrome://inspect/#remote-debugging`) or run `Runtime -> Run all` in Colab directly.
+- **[2026-12-06 14:31 IST]** Recorded Title Page & Certificate details: Shreyash Bhosale (2018173), Harsh Kadam (2018163), Namira Mulla (2018165); Academic Year `2026-2027`; Internal Guide `Dr. Ruchi Gupta`.
+- **[2026-12-06 15:11 IST]** Successfully executed all 7 cells of `MCA_Research_analysis_model.ipynb` in Google Colab (`N = 170` rows -> `169` complete valid records, `51` leak-free features).
+  - **Key Colab Empirical Results:** High Risk `110` (65.1%), Moderate `39` (23.1%), Low `20` (11.8%); Mean PHQ-2 = `2.651/6`, Mean GAD-2 = `2.538/6`, Mean PHQ-4 = `5.189/12`; Random Forest achieved highest 5-fold CV Weighted F1 (`0.5700`, ROC-AUC `0.6286`, Held-out Test Accuracy `70.59%`, Weighted F1 `0.6214`); Tuned XGBoost achieved High-Risk Recall `0.91` (`F1 = 0.75`, Weighted OvR ROC-AUC `0.6381`).
+- **[2026-12-06 15:14 IST]** Downloaded executed `MCA_Research_analysis_model.ipynb` (`420.8 KB`) from Drive, extracted all 5 Colab PNG figures (`figures/fig1..fig5.png`), and saved exact Colab `artifacts/metrics_summary.json`.
+- **[2026-12-06 15:18 IST]** Created `build_report_from_template.py` cloning `Research Report format updated.docx` byte-for-byte in OOXML (preserving NMITD logo, borders, Title Page, Certificate, Index table, Times New Roman `22/18/12pt` styles, `1.5` line spacing, and bottom-centered page numbering) and populated Chapters 1–12 for Shreyash Bhosale (`2018173`), Harsh Kadam (`2018163`), Namira Mulla (`2018165`), Academic Year `2026–2027`, Internal Guide `Dr. Ruchi Gupta`.
+- **[2026-12-06 15:20 IST]** Generated `MCA_Research_Report_Final.docx` (`562,919 bytes`), verified OOXML well-formedness across all 21 archive entries, verified all 12 chapter bookmarks and zero placeholders, and passed `tests/test_static_and_csv.py` (3/3 tests OK).
+- **[2026-12-06 15:24 IST]** Added `.gitignore`, `README.md` (local setup & execution guide), automatic first-run model training fallback in `app.py`, and fixed file-handle cleanup in `tests/test_static_and_csv.py`.

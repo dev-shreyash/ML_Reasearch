@@ -1,0 +1,76 @@
+"""Automated verification tests for ManasSetu feature alignment, zero leakage, and crisis safety override."""
+
+from __future__ import annotations
+
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app import evaluate_safety_override, load_artifacts, predict_wellbeing
+from feature_engineering import (
+    BARRIER_OPTIONS,
+    COPING_OPTIONS,
+    COUNSELOR_CATEGORIES,
+    FEATURE_OPTIONS,
+    GEO_CATEGORIES,
+    LANG_CATEGORIES,
+    LIVING_CATEGORIES,
+    REACH_CATEGORIES,
+    build_single_response_vector,
+)
+
+
+def sample_payload(high_stress: bool = False) -> dict:
+    return {
+        "q1_geo": GEO_CATEGORIES[2][1],
+        "q2_acad": "Postgraduate — First Year (MCA / MBA / MSc / MA)",
+        "q3_living": LIVING_CATEGORIES[2][1],
+        "q4_lang": LANG_CATEGORIES[1][1],
+        "q5_eng_stress": 5 if high_stress else 1,
+        "q6_sleep": "4 hours" if high_stress else "8 hours",
+        "q7_screen": "More than 5 hours per day" if high_stress else "1 to 3 hours per day",
+        "q8_exercise": "0 days (Rarely or never)" if high_stress else "5 or more days per week",
+        "q9_acad_pressure": 9 if high_stress else 3,
+        "q10_fin_stress": 9 if high_stress else 2,
+        "q11_peer_stress": 8 if high_stress else 2,
+        "q12_interference": "Frequently (3 or more days a week)" if high_stress else "Never",
+        "q13_coping": [COPING_OPTIONS[0][1], COPING_OPTIONS[1][1]] if high_stress else [COPING_OPTIONS[3][1]],
+        "q14_crisis_reach": REACH_CATEGORIES[2][1] if high_stress else REACH_CATEGORIES[0][1],
+        "q15_counselor": COUNSELOR_CATEGORIES[3][1] if high_stress else COUNSELOR_CATEGORIES[0][1],
+        "q16_barriers": [BARRIER_OPTIONS[0][1], BARRIER_OPTIONS[2][1], BARRIER_OPTIONS[5][1]] if high_stress else [],
+        "q17_comfort": 85,
+        "q18_features": [FEATURE_OPTIONS[0][1], FEATURE_OPTIONS[3][1], FEATURE_OPTIONS[4][1]],
+    }
+
+
+class TestManasSetuPrototype(unittest.TestCase):
+    def test_zero_leakage_and_schema_alignment(self) -> None:
+        _, _, cols = load_artifacts()
+        self.assertEqual(len(cols), 51)
+        for col in cols:
+            self.assertNotIn("PHQ", col)
+            self.assertNotIn("GAD", col)
+            self.assertNotIn("19.", col)
+            self.assertNotIn("20.", col)
+            self.assertNotIn("21.", col)
+            self.assertNotIn("22.", col)
+        vec = build_single_response_vector(sample_payload(False), cols)
+        self.assertEqual(list(vec.columns), cols)
+        self.assertFalse(vec.isna().any().any())
+
+    def test_deterministic_safety_override(self) -> None:
+        tier, triggered, _ = evaluate_safety_override(sample_payload(high_stress=True), ml_pred=1)
+        self.assertEqual(tier, 2)
+        self.assertTrue(triggered)
+
+    def test_end_to_end_prediction(self) -> None:
+        res_high = predict_wellbeing(sample_payload(high_stress=True))
+        self.assertIn(res_high["final_tier"], (0, 1, 2))
+        self.assertEqual(res_high["final_tier"], 2)
+        self.assertAlmostEqual(sum(res_high["probabilities"].values()), 1.0, places=2)
+
+
+if __name__ == "__main__":
+    unittest.main()

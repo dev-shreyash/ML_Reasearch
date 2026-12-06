@@ -1,0 +1,291 @@
+{
+  "dataset_total_rows": 170,
+  "dataset_valid_rows": 169,
+  "dropped_incomplete_rows": 1,
+  "feature_count": 51,
+  "train_size": 135,
+  "test_size": 34,
+  "statistics": {
+    "n_valid": 169,
+    "geo_counts": {
+      "Urban / Metro": 76,
+      "Rural Area": 51,
+      "Semi-Urban": 42
+    },
+    "risk_counts": {
+      "Low Risk": 20,
+      "Moderate Risk": 39,
+      "High Risk": 110
+    },
+    "phq2_mean": 2.651,
+    "gad2_mean": 2.538,
+    "phq4_mean": 5.189,
+    "acad_pressure_mean": 6.704,
+    "fin_stress_mean": 5.686,
+    "peer_stress_mean": 5.379,
+    "sleep_mean": 6.237,
+    "non_english_lang_pct": 81.07,
+    "lack_clear_counselor_pct": 60.95,
+    "tests": {
+      "geo_vs_risk_chi2": {
+        "chi2": 8.0418,
+        "dof": 4,
+        "p_value": 0.09006,
+        "cramers_v": 0.1542
+      },
+      "non_metro_vs_counselor_access": {
+        "chi2": 0.7986,
+        "dof": 1,
+        "p_value": 0.37151,
+        "cramers_v": 0.0687
+      },
+      "non_metro_vs_language_pref": {
+        "chi2": 1.5061,
+        "dof": 1,
+        "p_value": 0.21973,
+        "cramers_v": 0.0944
+      },
+      "geo_kruskal_phq4": {
+        "H": 2.6071,
+        "p_value": 0.27157
+      },
+      "barrier_tests": {
+        "Barrier_Stigma": {
+          "label": "Social Stigma (\"Lok kay mahntil/Log Kya Kahenge\" / Fear of being labeled)",
+          "overall_count": 64,
+          "overall_pct": 37.87,
+          "non_metro_pct": 32.26,
+          "urban_pct": 44.74,
+          "test": "Chi-Square",
+          "chi2": 2.263,
+          "p_value": 0.1325,
+          "cramers_v": 0.1157
+        },
+        "Barrier_ParentsFaculty": {
+          "label": "Fear of Parents or Faculty finding out",
+          "overall_count": 62,
+          "overall_pct": 36.69,
+          "non_metro_pct": 37.63,
+          "urban_pct": 35.53,
+          "test": "Chi-Square",
+          "chi2": 0.015,
+          "p_value": 0.90254,
+          "cramers_v": 0.0094
+        },
+        "Barrier_Language": {
+          "label": "Language Barrier (Most apps/counselors only use formal English)",
+          "overall_count": 61,
+          "overall_pct": 36.09,
+          "non_metro_pct": 37.63,
+          "urban_pct": 34.21,
+          "test": "Chi-Square",
+          "chi2": 0.09,
+          "p_value": 0.76414,
+          "cramers_v": 0.0231
+        },
+        "Barrier_HighCost": {
+          "label": "High Cost of Therapy / Counseling sessions",
+          "overall_count": 55,
+          "overall_pct": 32.54,
+          "non_metro_pct": 27.96,
+          "urban_pct": 38.16,
+          "test": "Chi-Square",
+          "chi2": 1.545,
+          "p_value": 0.21388,
+          "cramers_v": 0.0956
+        },
+        "Barrier_Doubt": {
+          "label": "Doubt about whether counseling actually helps",
+          "overall_count": 55,
+          "overall_pct": 32.54,
+          "non_metro_pct": 32.26,
+          "urban_pct": 32.89,
+          "test": "Chi-Square",
+          "chi2": 0.0,
+          "p_value": 1.0,
+          "cramers_v": 0.0
+        },
+        "Barrier_NoLocalCounselor": {
+          "label": "No Local Counselors nearby (Especially in rural/semi-urban areas)",
+          "overall_count": 54,
+          "overall_pct": 31.95,
+          "non_metro_pct": 36.56,
+          "urban_pct": 26.32,
+          "test": "Chi-Square",
+          "chi2": 1.5746,
+          "p_value": 0.20954,
+          "cramers_v": 0.0965
+        },
+        "Barrier_PoorInternet": {
+          "label": "Poor Internet Connectivity or Heavy/Complex Apps",
+          "overall_count": 45,
+          "overall_pct": 26.63,
+          "non_metro_pct": 25.81,
+          "urban_pct": 27.63,
+          "test": "Chi-Square",
+          "chi2": 0.0085,
+          "p_value": 0.92661,
+          "cramers_v": 0.0071
+        }
+      }
+    }
+  },
+  "cv_benchmark": {
+    "Logistic Regression": {
+      "CV Acc": 0.5185,
+      "CV F1-Macro": 0.3972,
+      "CV F1-Weighted": 0.5264,
+      "CV ROC-AUC": 0.6283
+    },
+    "SVM (RBF Kernel)": {
+      "CV Acc": 0.6444,
+      "CV F1-Macro": 0.3399,
+      "CV F1-Weighted": 0.5602,
+      "CV ROC-AUC": 0.6082
+    },
+    "Random Forest": {
+      "CV Acc": 0.6444,
+      "CV F1-Macro": 0.3563,
+      "CV F1-Weighted": 0.57,
+      "CV ROC-AUC": 0.6286
+    },
+    "XGBoost": {
+      "CV Acc": 0.6074,
+      "CV F1-Macro": 0.3886,
+      "CV F1-Weighted": 0.5687,
+      "CV ROC-AUC": 0.6071
+    }
+  },
+  "test_benchmark": {
+    "Logistic Regression": {
+      "Test Acc": 0.5294,
+      "Test Prec-Macro": 0.3929,
+      "Test Rec-Macro": 0.3523,
+      "Test F1-Macro": 0.3714,
+      "Test F1-Weighted": 0.5563,
+      "Test ROC-AUC": 0.6068
+    },
+    "SVM (RBF Kernel)": {
+      "Test Acc": 0.6471,
+      "Test Prec-Macro": 0.2157,
+      "Test Rec-Macro": 0.3333,
+      "Test F1-Macro": 0.2619,
+      "Test F1-Weighted": 0.5084,
+      "Test ROC-AUC": 0.604
+    },
+    "Random Forest": {
+      "Test Acc": 0.7059,
+      "Test Prec-Macro": 0.5625,
+      "Test Rec-Macro": 0.4167,
+      "Test F1-Macro": 0.4049,
+      "Test F1-Weighted": 0.6214,
+      "Test ROC-AUC": 0.6267
+    },
+    "XGBoost": {
+      "Test Acc": 0.5882,
+      "Test Prec-Macro": 0.3778,
+      "Test Rec-Macro": 0.3295,
+      "Test F1-Macro": 0.3103,
+      "Test F1-Weighted": 0.5199,
+      "Test ROC-AUC": 0.6107
+    }
+  },
+  "tuned_xgboost": {
+    "best_params": {
+      "learning_rate": 0.08,
+      "max_depth": 3,
+      "n_estimators": 200,
+      "subsample": 0.85
+    },
+    "test_accuracy": 0.6176,
+    "test_precision_macro": 0.5484,
+    "test_recall_macro": 0.3447,
+    "test_f1_macro": 0.3256,
+    "test_f1_weighted": 0.5406,
+    "test_roc_auc_ovr_weighted": 0.6381,
+    "classification_report": {
+      "Low Risk": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1-score": 0.0,
+        "support": 4.0
+      },
+      "Moderate Risk": {
+        "precision": 1.0,
+        "recall": 0.125,
+        "f1-score": 0.2222222222222222,
+        "support": 8.0
+      },
+      "High Risk": {
+        "precision": 0.6451612903225806,
+        "recall": 0.9090909090909091,
+        "f1-score": 0.7547169811320755,
+        "support": 22.0
+      },
+      "accuracy": 0.6176470588235294,
+      "macro avg": {
+        "precision": 0.5483870967741935,
+        "recall": 0.3446969696969697,
+        "f1-score": 0.3256464011180992,
+        "support": 34.0
+      },
+      "weighted avg": {
+        "precision": 0.6527514231499052,
+        "recall": 0.6176470588235294,
+        "f1-score": 0.5406338636083364,
+        "support": 34.0
+      }
+    }
+  },
+  "winner_by_cv_weighted_f1": "Random Forest",
+  "top_shap_high_risk_features": [
+    {
+      "feature": "Q8_Exercise_Days_Ord",
+      "mean_abs_shap": 0.4359
+    },
+    {
+      "feature": "Cope_Exercise",
+      "mean_abs_shap": 0.31167
+    },
+    {
+      "feature": "Barrier_Language",
+      "mean_abs_shap": 0.26175
+    },
+    {
+      "feature": "Feat_LightweightApp",
+      "mean_abs_shap": 0.23164
+    },
+    {
+      "feature": "Cope_PrayerMeditation",
+      "mean_abs_shap": 0.17868
+    },
+    {
+      "feature": "Reach_Friend",
+      "mean_abs_shap": 0.17663
+    },
+    {
+      "feature": "Feat_TeleMANAS",
+      "mean_abs_shap": 0.1713
+    },
+    {
+      "feature": "Barrier_Stigma",
+      "mean_abs_shap": 0.1659
+    },
+    {
+      "feature": "Q10_Financial_Stress",
+      "mean_abs_shap": 0.15217
+    },
+    {
+      "feature": "Q2_Academic_Level_Ord",
+      "mean_abs_shap": 0.14556
+    },
+    {
+      "feature": "Feat_RegionalLang",
+      "mean_abs_shap": 0.1445
+    },
+    {
+      "feature": "Barrier_HighCost",
+      "mean_abs_shap": 0.1299
+    }
+  ]
+}
