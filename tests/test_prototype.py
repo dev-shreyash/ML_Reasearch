@@ -8,8 +8,8 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app import evaluate_safety_override, load_artifacts, predict_wellbeing
-from feature_engineering import (
+from app.app import evaluate_safety_override, load_artifacts, predict_wellbeing
+from model.feature_engineering import (
     BARRIER_OPTIONS,
     COPING_OPTIONS,
     COUNSELOR_CATEGORIES,

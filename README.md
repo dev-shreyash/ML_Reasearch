@@ -14,7 +14,7 @@
 Key design guarantees:
 1. **Strict Zero Target Leakage:** Ground-truth `Risk_Level` (`0 = Low`, `1 = Moderate`, `2 = High`) is derived solely from the validated **PHQ-4** items (`Q19–Q22`: PHQ-2 + GAD-2). All PHQ-4 items, timestamps, consent, and free-text fields (`Q23`) are dropped from predictors `X` (`51` engineered features from `Q1–Q18`).
 2. **Leakage-Free Imbalance Handling:** `StandardScaler` + `SMOTE` are applied strictly **inside each training fold** via `imblearn.pipeline.Pipeline` during 5-fold Stratified Cross-Validation.
-3. **Explainable AI + Deterministic Crisis Safety Override:** TreeExplainer **SHAP** values surface non-clinical drivers, while `app.py` pairs ML risk probabilities with deterministic crisis routing to India's 24/7 **Tele-MANAS (`14416` / `1800-891-4416`)**, **Vandrevala Foundation (`+91 9999 666 555`)**, and **iCall TISS (`9152987821`)**.
+3. **Explainable AI + Deterministic Crisis Safety Override:** TreeExplainer **SHAP** values surface non-clinical drivers, while `app/app.py` pairs ML risk probabilities with deterministic crisis routing to India's 24/7 **Tele-MANAS (`14416` / `1800-891-4416`)**, **Vandrevala Foundation (`+91 9999 666 555`)**, and **iCall TISS (`9152987821`)**.
 
 ---
 
@@ -22,28 +22,35 @@ Key design guarantees:
 
 ```text
 .
-├── app.py                               # Multilingual (EN/MR/HI) Streamlit screening prototype
-├── feature_engineering.py               # Shared 51-feature encoder & PHQ-4 target derivation
-├── train_pipeline.py                    # Local reproducible ML training, stats, SHAP & artifact export
-├── MCA_Research_analysis_model.ipynb    # Executed 7-cell Google Colab notebook
-├── build_report_from_template.py        # OOXML report generator cloning official NMITD template
-├── Research Report format updated.docx  # Official NMITD MCA report format template
-├── MCA_Research_Report_Final.docx       # Completed 12-chapter MCA research report
-├── Copy of Student Wellbeing Survey Responses - Form responses 1.csv
-├── Copy of Student Wellbeing Survey Responses.xlsx
-├── artifacts/
-│   └── metrics_summary.json             # Exact Colab CV, test, SHAP & Chi-Square metrics
-├── figures/
-│   ├── fig1_geo_risk_distribution.png
-│   ├── fig2_barriers_comparison.png
-│   ├── fig3_model_roc_comparison.png
-│   ├── fig4_confusion_matrix.png
-│   └── fig5_shap_summary.png
+├── app/
+│   └── app.py                                   # Multilingual (EN/MR/HI) Streamlit prototype
+├── data/
+│   ├── Copy of Student Wellbeing Survey Responses - Form responses 1.csv
+│   └── Copy of Student Wellbeing Survey Responses.xlsx
+├── docs/
+│   ├── Research Report format updated.docx      # Official NMITD MCA report format template
+│   ├── MCA_Research_Project.docx                # Initial synopsis/draft document
+│   ├── MCA_Research_Report_Final.docx           # Completed 12-chapter MCA research report
+│   ├── build_report_from_template.py            # OOXML report generator cloning official template
+│   └── PROJECT_PLAN_AND_ACTION_LOG.md           # Execution plan and action log
+├── model/
+│   ├── __init__.py
+│   ├── feature_engineering.py                   # Shared 51-feature encoder & PHQ-4 labeling
+│   ├── train_pipeline.py                        # Local reproducible ML training, stats & SHAP
+│   ├── MCA_Research_analysis_model.ipynb        # Executed 7-cell Google Colab notebook
+│   ├── artifacts/
+│   │   └── metrics_summary.json                 # Exact Colab CV, test, SHAP & Chi-Square metrics
+│   └── figures/
+│       ├── fig1_geo_risk_distribution.png
+│       ├── fig2_barriers_comparison.png
+│       ├── fig3_model_roc_comparison.png
+│       ├── fig4_confusion_matrix.png
+│       └── fig5_shap_summary.png
 ├── tests/
-│   ├── test_prototype.py                # Schema alignment, zero-leakage & safety override tests
-│   └── test_static_and_csv.py           # Zero-dependency syntax, PNG & CSV parity tests
-├── requirements.txt
-└── PROJECT_PLAN_AND_ACTION_LOG.md
+│   ├── test_prototype.py                        # Schema alignment, zero-leakage & override tests
+│   └── test_static_and_csv.py                   # Zero-dependency syntax, PNG & CSV parity tests
+├── README.md
+└── requirements.txt
 ```
 
 ---
@@ -76,15 +83,15 @@ pip install -r requirements.txt
 ```
 
 ### 3. Train the ML Pipeline Locally
-Generates `artifacts/xgboost_optimized_model.pkl`, `artifacts/feature_scaler.pkl`, `artifacts/model_columns.pkl`, `artifacts/metrics_summary.json`, and all 5 plots in `figures/`:
+Generates `model/artifacts/*.pkl`, `model/artifacts/metrics_summary.json`, and all 5 plots in `model/figures/`:
 ```bash
-python3 train_pipeline.py
+python3 model/train_pipeline.py
 ```
 
 ### 4. Launch the Multilingual Streamlit Prototype
-*(If `.pkl` files are not yet in `artifacts/`, `app.py` automatically runs `train_pipeline.py` on first launch.)*
+*(If `.pkl` files are not yet in `model/artifacts/`, `app/app.py` automatically runs `model/train_pipeline.py` on first launch.)*
 ```bash
-streamlit run app.py
+streamlit run app/app.py
 ```
 Then open the local URL shown in your terminal (typically `http://localhost:8501`).
 
@@ -100,9 +107,9 @@ python3 -m unittest tests/test_prototype.py -v
 ### 6. Rebuild the NMITD Research Report (`.docx`)
 Uses Python's standard library (`zipfile` + `xml.etree.ElementTree`) with zero extra packages required:
 ```bash
-python3 build_report_from_template.py
+python3 docs/build_report_from_template.py
 ```
-This regenerates `MCA_Research_Report_Final.docx` preserving all borders, embedded NMITD logo assets, Title Page, Certificate, Index `PAGEREF` fields, and typography from `Research Report format updated.docx`.
+This regenerates `docs/MCA_Research_Report_Final.docx` preserving all borders, embedded NMITD logo assets, Title Page, Certificate, Index `PAGEREF` fields, and typography from `docs/Research Report format updated.docx`.
 
 ---
 

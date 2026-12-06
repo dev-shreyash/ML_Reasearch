@@ -38,7 +38,11 @@ from sklearn.preprocessing import StandardScaler, label_binarize
 from sklearn.svm import SVC
 from xgboost import XGBClassifier
 
-from feature_engineering import (
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from model.feature_engineering import (
     BARRIER_OPTIONS,
     RISK_LABELS,
     build_feature_matrix,
@@ -47,7 +51,9 @@ from feature_engineering import (
 )
 
 
-DATA_FILE = "Copy of Student Wellbeing Survey Responses - Form responses 1.csv"
+ROOT_DIR = Path(__file__).resolve().parents[1]
+MODEL_DIR = Path(__file__).resolve().parent
+DATA_FILE = ROOT_DIR / "data" / "Copy of Student Wellbeing Survey Responses - Form responses 1.csv"
 
 
 def cramers_v(contingency: pd.DataFrame) -> float:
@@ -195,13 +201,16 @@ def generate_eda_figures(clean_df: pd.DataFrame, X: pd.DataFrame, stats: Dict[st
     plt.close()
 
 
-def main(base_dir: Path = Path(".")) -> Dict[str, Any]:
-    fig_dir = base_dir / "figures"
-    art_dir = base_dir / "artifacts"
+def main(base_dir: Path | None = None) -> Dict[str, Any]:
+    root = Path(base_dir) if base_dir is not None else ROOT_DIR
+    model_dir = root / "model" if (root / "model").exists() else MODEL_DIR
+    fig_dir = model_dir / "figures"
+    art_dir = model_dir / "artifacts"
     fig_dir.mkdir(exist_ok=True)
     art_dir.mkdir(exist_ok=True)
 
-    raw_df = pd.read_csv(base_dir / DATA_FILE)
+    data_path = root / "data" / "Copy of Student Wellbeing Survey Responses - Form responses 1.csv"
+    raw_df = pd.read_csv(data_path)
     clean_df = derive_phq4_targets(raw_df)
     X = build_feature_matrix(clean_df)
     y = clean_df["Risk_Level"]
@@ -357,5 +366,5 @@ def main(base_dir: Path = Path(".")) -> Dict[str, Any]:
 
 
 if __name__ == "__main__":
-    res = main(Path(__file__).resolve().parent)
+    res = main(ROOT_DIR)
     print(json.dumps({"valid_rows": res["dataset_valid_rows"], "features": res["feature_count"], "cv_benchmark": res["cv_benchmark"], "tuned_xgboost_test": {k: v for k, v in res["tuned_xgboost"].items() if k != "classification_report"}}, indent=2))

@@ -33,9 +33,9 @@ PIC_NS = "http://schemas.openxmlformats.org/drawingml/2006/picture"
 REL_NS = "http://schemas.openxmlformats.org/package/relationships"
 CT_NS = "http://schemas.openxmlformats.org/package/2006/content-types"
 
-TEMPLATE_DOCX = "Research Report format updated.docx"
-OUTPUT_DOCX = "MCA_Research_Report_Final.docx"
-CSV_FILE = "Copy of Student Wellbeing Survey Responses - Form responses 1.csv"
+TEMPLATE_DOCX = "docs/Research Report format updated.docx"
+OUTPUT_DOCX = "docs/MCA_Research_Report_Final.docx"
+CSV_FILE = "data/Copy of Student Wellbeing Survey Responses - Form responses 1.csv"
 
 PROJECT_TITLE = (
     "Early Mental Health Screening and Barrier Analysis for College Students "
@@ -430,7 +430,7 @@ def compute_csv_counts(csv_path: Path) -> Dict[str, object]:
 
 
 def main(base_dir: Path = Path(".")) -> None:
-    metrics = json.loads((base_dir / "artifacts" / "metrics_summary.json").read_text(encoding="utf-8"))
+    metrics = json.loads((base_dir / "model" / "artifacts" / "metrics_summary.json").read_text(encoding="utf-8"))
     csv_stats = compute_csv_counts(base_dir / CSV_FILE)
     st = metrics["statistics"]
     tests = st["tests"]
@@ -560,7 +560,7 @@ def main(base_dir: Path = Path(".")) -> None:
     fig_rids: List[Tuple[str, bytes, str]] = []
     for idx, (fname, caption) in enumerate(fig_files):
         rid = f"rId{next_rid_num + idx}"
-        img_bytes = (base_dir / "figures" / fname).read_bytes()
+        img_bytes = (base_dir / "model" / "figures" / fname).read_bytes()
         entries[f"word/media/{fname}"] = img_bytes
         rel_el = ET.SubElement(rels_tree, f"{{{REL_NS}}}Relationship")
         rel_el.set("Id", rid)
@@ -894,9 +894,9 @@ def main(base_dir: Path = Path(".")) -> None:
         chapters.append(make_para(col_name, size_pt=11, align="left", line_spacing=276, space_after=60))
 
     chapters.append(make_section("12.2 Reproducible Code & Model Artifacts"))
-    chapters.append(make_bullet("Google Colab Notebook: ", "MCA_Research_analysis_model.ipynb (7-cell leak-free pipeline executed on N = 169 valid responses)."))
-    chapters.append(make_bullet("Local Python Modules: ", "feature_engineering.py (51 predictors), train_pipeline.py, app.py (Streamlit prototype), tests/test_prototype.py, and tests/test_static_and_csv.py."))
-    chapters.append(make_bullet("Exported Outputs: ", "artifacts/metrics_summary.json, figures/fig1..fig5.png, and Colab-exported .pkl artifacts (xgboost_optimized_model.pkl, feature_scaler.pkl, model_columns.pkl)."))
+    chapters.append(make_bullet("Google Colab Notebook: ", "model/MCA_Research_analysis_model.ipynb (7-cell leak-free pipeline executed on N = 169 valid responses)."))
+    chapters.append(make_bullet("Local Python Modules: ", "model/feature_engineering.py (51 predictors), model/train_pipeline.py, app/app.py (Streamlit prototype), docs/build_report_from_template.py, tests/test_prototype.py, and tests/test_static_and_csv.py."))
+    chapters.append(make_bullet("Exported Outputs: ", "model/artifacts/metrics_summary.json, model/figures/fig1..fig5.png, and Colab/local .pkl artifacts (xgboost_optimized_model.pkl, feature_scaler.pkl, model_columns.pkl)."))
 
     # Replace body children cleanly and write new DOCX archive
     for child in list(body):
@@ -917,4 +917,4 @@ def main(base_dir: Path = Path(".")) -> None:
 
 
 if __name__ == "__main__":
-    main(Path(__file__).resolve().parent)
+    main(Path(__file__).resolve().parents[1])

@@ -9,13 +9,18 @@ Vandrevala Foundation, and iCall (TISS).
 from __future__ import annotations
 
 from pathlib import Path
+import sys
 from typing import Any, Dict, List, Tuple
 
 import joblib
 import numpy as np
 import streamlit as st
 
-from feature_engineering import (
+ROOT_DIR = Path(__file__).resolve().parents[1]
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from model.feature_engineering import (
     ACADEMIC_LEVEL_MAP,
     BARRIER_OPTIONS,
     COPING_OPTIONS,
@@ -32,7 +37,7 @@ from feature_engineering import (
     build_single_response_vector,
 )
 
-ARTIFACTS_DIR = Path(__file__).resolve().parent / "artifacts"
+ARTIFACTS_DIR = ROOT_DIR / "model" / "artifacts"
 
 TRANSLATIONS: Dict[str, Dict[str, str]] = {
     "English": {
@@ -142,8 +147,8 @@ def render_app() -> None:
 
     if not (ARTIFACTS_DIR / "xgboost_optimized_model.pkl").exists():
         with st.spinner("Training model artifacts from survey dataset for first-time local setup..."):
-            import train_pipeline
-            train_pipeline.main(Path(__file__).resolve().parent)
+            import model.train_pipeline as train_pipeline
+            train_pipeline.main(ROOT_DIR)
 
     with st.form("wellbeing_form"):
         st.subheader(tr["sec_demo"])
