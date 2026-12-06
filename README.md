@@ -69,10 +69,24 @@ Key design guarantees:
 
 ## Running Locally
 
-### 1. Prerequisites
-- Python `3.10+` (`pip` / `venv`)
+### Option A: Isolated Docker Live Demo (Recommended — Zero Host Installs)
+```bash
+git clone https://github.com/dev-shreyash/ML_Reasearch.git
+cd ML_Reasearch
 
-### 2. Clone & Install Dependencies
+# Build image, train artifacts into ./model/artifacts/, and start Streamlit on :8501
+docker compose up --build -d
+
+# Run full test suite (including ML prototype & Tele-MANAS override tests) inside container
+docker compose run --rm manassetu python -m unittest discover -s tests -v
+```
+Open **`http://localhost:8501`** in your browser. Stop anytime with `docker compose down`.
+
+### Option B: Local Python Virtual Environment
+#### 1. Prerequisites
+- Python `3.10+` (`pip` / `venv` or `uv`)
+
+#### 2. Clone & Install Dependencies
 ```bash
 git clone https://github.com/dev-shreyash/ML_Reasearch.git
 cd ML_Reasearch

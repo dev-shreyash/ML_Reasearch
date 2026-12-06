@@ -132,62 +132,70 @@
   },
   "cv_benchmark": {
     "Logistic Regression": {
-      "CV Acc": 0.5185,
-      "CV F1-Macro": 0.3972,
-      "CV F1-Weighted": 0.5264,
-      "CV ROC-AUC": 0.6283
+      "cv_accuracy_mean": 0.5185,
+      "cv_accuracy_std": 0.0524,
+      "cv_f1_macro_mean": 0.3972,
+      "cv_f1_weighted_mean": 0.5264,
+      "cv_recall_macro_mean": 0.4111,
+      "cv_roc_auc_mean": 0.6283
     },
     "SVM (RBF Kernel)": {
-      "CV Acc": 0.6444,
-      "CV F1-Macro": 0.3399,
-      "CV F1-Weighted": 0.5602,
-      "CV ROC-AUC": 0.6082
+      "cv_accuracy_mean": 0.6444,
+      "cv_accuracy_std": 0.0502,
+      "cv_f1_macro_mean": 0.3399,
+      "cv_f1_weighted_mean": 0.5602,
+      "cv_recall_macro_mean": 0.3644,
+      "cv_roc_auc_mean": 0.6082
     },
     "Random Forest": {
-      "CV Acc": 0.6444,
-      "CV F1-Macro": 0.3563,
-      "CV F1-Weighted": 0.57,
-      "CV ROC-AUC": 0.6286
+      "cv_accuracy_mean": 0.6444,
+      "cv_accuracy_std": 0.0602,
+      "cv_f1_macro_mean": 0.3563,
+      "cv_f1_weighted_mean": 0.57,
+      "cv_recall_macro_mean": 0.3718,
+      "cv_roc_auc_mean": 0.6286
     },
     "XGBoost": {
-      "CV Acc": 0.6074,
-      "CV F1-Macro": 0.3886,
-      "CV F1-Weighted": 0.5687,
-      "CV ROC-AUC": 0.6071
+      "cv_accuracy_mean": 0.6074,
+      "cv_accuracy_std": 0.0602,
+      "cv_f1_macro_mean": 0.3886,
+      "cv_f1_weighted_mean": 0.5687,
+      "cv_recall_macro_mean": 0.3936,
+      "cv_roc_auc_mean": 0.6071
     }
   },
   "test_benchmark": {
     "Logistic Regression": {
-      "Test Acc": 0.5294,
-      "Test Prec-Macro": 0.3929,
-      "Test Rec-Macro": 0.3523,
-      "Test F1-Macro": 0.3714,
-      "Test F1-Weighted": 0.5563,
-      "Test ROC-AUC": 0.6068
+      "test_accuracy": 0.5294,
+      "test_precision_macro": 0.3929,
+      "test_recall_macro": 0.3523,
+      "test_f1_macro": 0.3714,
+      "test_f1_weighted": 0.5563,
+      "test_roc_auc_ovr_weighted": 0.6068
     },
     "SVM (RBF Kernel)": {
-      "Test Acc": 0.6471,
-      "Test Prec-Macro": 0.2157,
-      "Test Rec-Macro": 0.3333,
-      "Test F1-Macro": 0.2619,
-      "Test F1-Weighted": 0.5084,
-      "Test ROC-AUC": 0.604
+      "test_accuracy": 0.6471,
+      "test_precision_macro": 0.2157,
+      "test_recall_macro": 0.3333,
+      "test_f1_macro": 0.2619,
+      "test_f1_weighted": 0.5084,
+      "test_roc_auc_ovr_weighted": 0.604
     },
     "Random Forest": {
-      "Test Acc": 0.7059,
-      "Test Prec-Macro": 0.5625,
-      "Test Rec-Macro": 0.4167,
-      "Test F1-Macro": 0.4049,
-      "Test F1-Weighted": 0.6214,
-      "Test ROC-AUC": 0.6267
+      "test_accuracy": 0.7059,
+      "test_precision_macro": 0.5625,
+      "test_recall_macro": 0.4167,
+      "test_f1_macro": 0.4049,
+      "test_f1_weighted": 0.6214,
+      "test_roc_auc_ovr_weighted": 0.6267
     },
     "XGBoost": {
-      "Test Acc": 0.5882,
-      "Test Prec-Macro": 0.3778,
-      "Test Rec-Macro": 0.3295,
-      "Test F1-Macro": 0.3103,
-      "Test F1-Weighted": 0.5199,
-      "Test ROC-AUC": 0.6107
+      "test_accuracy": 0.5882,
+      "test_precision_macro": 0.3778,
+      "test_recall_macro": 0.3295,
+      "test_f1_macro": 0.3103,
+      "test_f1_weighted": 0.5199,
+      "test_roc_auc_ovr_weighted": 0.6107
     }
   },
   "tuned_xgboost": {

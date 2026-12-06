@@ -20,6 +20,7 @@ This file provides guidance to Claude Code when working with code in this reposi
 - Do **not** add `Q19–Q22` or clinical scores into `X` (`test_prototype.py` asserts zero leakage).
 - Do **not** redesign `docs/MCA_Research_Report_Final.docx`; always edit and run `docs/build_report_from_template.py`.
 - Verify changes with:
+  - `docker compose run --rm manassetu python -m unittest discover -s tests -v` (full isolated Docker test suite)
   - `python3 -m unittest tests/test_static_and_csv.py -v` (zero external dependencies)
   - `python3 -m unittest tests/test_prototype.py -v` (after `pip install -r requirements.txt`)
   - `python3 docs/build_report_from_template.py` (when updating report content)

@@ -1,0 +1,15 @@
+services:
+  manassetu:
+    build:
+      context: .
+      network: host
+    container_name: manassetu_demo
+    network_mode: host
+    user: "1000:1000"
+    environment:
+      - MPLCONFIGDIR=/tmp
+      - HOME=/tmp
+    volumes:
+      - ./model/artifacts:/app/model/artifacts
+      - ./model/figures:/app/model/figures
+    restart: unless-stopped

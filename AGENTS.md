@@ -35,7 +35,13 @@ python3 -m unittest tests/test_prototype.py -v
 # Train models and generate artifacts/figures locally
 python3 model/train_pipeline.py
 
-# Launch Streamlit prototype
+# Launch Streamlit prototype (Docker isolated, recommended)
+docker compose up --build -d
+
+# Run full test suite inside Docker
+docker compose run --rm manassetu python -m unittest discover -s tests -v
+
+# Launch Streamlit prototype (local Python venv)
 streamlit run app/app.py
 
 # Rebuild NMITD DOCX report from template
