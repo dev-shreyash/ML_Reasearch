@@ -1,8 +1,8 @@
 """Anonymous Student Wellbeing Screening Prototype (Streamlit).
 
 Supports full English, Marathi, and Hindi localization across all headings,
-18 non-clinical questions (Q1-Q18), animated result cards, guided 4-7-8
-breathing UX, and deterministic Tele-MANAS crisis safety routing.
+18 non-clinical questions (Q1-Q18), st.html-rendered animated result cards,
+guided 4-7-8 breathing UX, and bidirectional clinical safety guardrails.
 """
 
 from __future__ import annotations
@@ -42,12 +42,12 @@ ARTIFACTS_DIR = ROOT_DIR / "model" / "artifacts"
 
 
 def inject_custom_css() -> None:
-    """Inject clean animations and accessible result-card styling."""
-    st.markdown(
+    """Inject clean CSS animations and accessible result-card styling via st.html."""
+    st.html(
         """
         <style>
         @keyframes fadeSlideUp {
-            from { opacity: 0; transform: translateY(14px); }
+            from { opacity: 0; transform: translateY(12px); }
             to { opacity: 1; transform: translateY(0); }
         }
         @keyframes growBar {
@@ -65,35 +65,27 @@ def inject_custom_css() -> None:
             100% { transform: scale(0.76); background: rgba(56, 189, 248, 0.25); }
         }
         .wb-hero {
-            padding: 1.2rem 1.4rem;
+            padding: 1.15rem 1.35rem;
             border-radius: 14px;
-            background: linear-gradient(135deg, rgba(14, 116, 144, 0.12), rgba(59, 130, 246, 0.09));
-            border: 1px solid rgba(56, 189, 248, 0.28);
-            margin-bottom: 1rem;
+            background: linear-gradient(135deg, rgba(14, 116, 144, 0.14), rgba(59, 130, 246, 0.1));
+            border: 1px solid rgba(56, 189, 248, 0.3);
+            margin-bottom: 0.4rem;
             animation: fadeSlideUp 0.45s ease-out both;
         }
-        .wb-hero h1 {
-            margin: 0 0 0.3rem 0;
-            font-size: 1.75rem;
-            line-height: 1.25;
-        }
-        .wb-hero p {
-            margin: 0;
-            opacity: 0.88;
-            font-size: 0.95rem;
-        }
+        .wb-hero h1 { margin: 0 0 0.3rem 0; font-size: 1.7rem; line-height: 1.25; }
+        .wb-hero p { margin: 0; opacity: 0.9; font-size: 0.94rem; }
         .wb-result-card {
-            padding: 1.35rem 1.45rem;
+            padding: 1.25rem 1.4rem;
             border-radius: 16px;
-            margin: 0.9rem 0 1.1rem 0;
+            margin: 0.4rem 0 0.6rem 0;
             animation: fadeSlideUp 0.5s ease-out both;
         }
         .wb-tier-0 {
-            background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(5, 150, 105, 0.08));
+            background: linear-gradient(135deg, rgba(16, 185, 129, 0.15), rgba(5, 150, 105, 0.08));
             border: 1.5px solid rgba(16, 185, 129, 0.55);
         }
         .wb-tier-1 {
-            background: linear-gradient(135deg, rgba(245, 158, 11, 0.15), rgba(217, 119, 6, 0.08));
+            background: linear-gradient(135deg, rgba(245, 158, 11, 0.16), rgba(217, 119, 6, 0.08));
             border: 1.5px solid rgba(245, 158, 11, 0.6);
         }
         .wb-tier-2 {
@@ -107,28 +99,27 @@ def inject_custom_css() -> None:
             border-radius: 999px;
             font-weight: 700;
             font-size: 0.85rem;
-            letter-spacing: 0.02em;
-            margin-bottom: 0.5rem;
+            margin-bottom: 0.45rem;
         }
         .wb-badge-0 { background: rgba(16, 185, 129, 0.22); color: #10b981; }
         .wb-badge-1 { background: rgba(245, 158, 11, 0.22); color: #f59e0b; }
         .wb-badge-2 { background: rgba(239, 68, 68, 0.22); color: #ef4444; }
-        .wb-override-pill {
+        .wb-pill {
             display: inline-block;
-            margin-left: 0.5rem;
-            padding: 0.25rem 0.65rem;
+            margin-left: 0.45rem;
+            padding: 0.22rem 0.65rem;
             border-radius: 999px;
             font-size: 0.78rem;
             font-weight: 600;
-            background: rgba(239, 68, 68, 0.2);
-            border: 1px solid rgba(239, 68, 68, 0.5);
+            background: rgba(148, 163, 184, 0.2);
+            border: 1px solid rgba(148, 163, 184, 0.45);
         }
         .wb-prob-wrap {
             padding: 1rem 1.2rem;
             border-radius: 14px;
-            border: 1px solid rgba(148, 163, 184, 0.25);
-            background: rgba(148, 163, 184, 0.05);
-            margin-bottom: 1rem;
+            border: 1px solid rgba(148, 163, 184, 0.28);
+            background: rgba(148, 163, 184, 0.06);
+            margin: 0.4rem 0;
             animation: fadeSlideUp 0.6s ease-out both;
         }
         .wb-bar-row { margin: 0.55rem 0; }
@@ -142,7 +133,7 @@ def inject_custom_css() -> None:
         .wb-bar-track {
             height: 11px;
             border-radius: 999px;
-            background: rgba(148, 163, 184, 0.22);
+            background: rgba(148, 163, 184, 0.24);
             overflow: hidden;
         }
         .wb-bar-fill {
@@ -151,23 +142,23 @@ def inject_custom_css() -> None:
             animation: growBar 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
         }
         .wb-tip-card {
-            padding: 0.78rem 1rem;
+            padding: 0.75rem 1rem;
             border-radius: 11px;
             border-left: 4px solid #0ea5e9;
             background: rgba(14, 165, 233, 0.08);
-            margin-bottom: 0.55rem;
+            margin-bottom: 0.45rem;
             font-size: 0.93rem;
             animation: fadeSlideUp 0.7s ease-out both;
         }
         .wb-helpline-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
             gap: 0.75rem;
-            margin: 0.75rem 0 1rem 0;
+            margin: 0.5rem 0;
             animation: fadeSlideUp 0.65s ease-out both;
         }
         .wb-helpline-card {
-            padding: 0.95rem 1rem;
+            padding: 0.9rem 1rem;
             border-radius: 12px;
             border: 1px solid rgba(239, 68, 68, 0.45);
             background: rgba(239, 68, 68, 0.08);
@@ -186,11 +177,11 @@ def inject_custom_css() -> None:
         }
         .wb-breathe-box {
             text-align: center;
-            padding: 1.1rem;
+            padding: 1.05rem;
             border-radius: 14px;
             border: 1px solid rgba(56, 189, 248, 0.35);
-            background: rgba(14, 165, 233, 0.06);
-            margin: 0.85rem 0 1rem 0;
+            background: rgba(14, 165, 233, 0.07);
+            margin: 0.5rem 0;
             animation: fadeSlideUp 0.75s ease-out both;
         }
         .wb-breathe-circle {
@@ -207,46 +198,69 @@ def inject_custom_css() -> None:
             animation: breatheCircle 19s ease-in-out infinite;
         }
         </style>
-        """,
-        unsafe_allow_html=True,
+        """
     )
 
 
 def load_artifacts(art_dir: Path = ARTIFACTS_DIR) -> Tuple[Any, Any, List[str]]:
-    """Load exported XGBoost model, StandardScaler, and feature column list."""
+    """Load exported CV-winning pipeline/model, StandardScaler, and feature columns."""
+    cols = list(joblib.load(art_dir / "model_columns.pkl"))
+    best_pipe_path = art_dir / "best_pipeline.pkl"
+    if best_pipe_path.exists():
+        pipe = joblib.load(best_pipe_path)
+        return pipe, None, cols
     model = joblib.load(art_dir / "xgboost_optimized_model.pkl")
     scaler = joblib.load(art_dir / "feature_scaler.pkl")
-    cols = list(joblib.load(art_dir / "model_columns.pkl"))
     return model, scaler, cols
 
 
 def evaluate_safety_override(user_inputs: Dict[str, Any], ml_pred: int) -> Tuple[int, bool, str]:
-    """Apply deterministic crisis safety override so severe distress always routes to helplines."""
+    """Apply bidirectional clinical safety guardrails over raw ML tier.
+
+    1. Escalates acute distress/isolation directly to High Risk (Tier 2).
+    2. Suppresses false High-Risk alarms caused by dataset base-rate skew (65% High)
+       when protective lifestyle, low stress, and zero impairment hold across Q5-Q15.
+    """
     avg_stress = (
         float(user_inputs["q9_acad_pressure"])
         + float(user_inputs["q10_fin_stress"])
         + float(user_inputs["q11_peer_stress"])
     ) / 3.0
     sleep_hrs = float(str(user_inputs["q6_sleep"]).split()[0])
+    eng_stress = float(user_inputs["q5_eng_stress"])
+    interference = INTERFERENCE_MAP.get(str(user_inputs["q12_interference"]), 2)
+    exercise_days = EXERCISE_MAP.get(str(user_inputs["q8_exercise"]), 1.5)
     isolated_high_distress = (
         user_inputs["q12_interference"] == "Frequently (3 or more days a week)"
         and user_inputs["q14_crisis_reach"] == "No One - I would prefer to handle it completely alone"
     )
-    if ml_pred == 2:
-        return 2, False, "ML model classified profile as High Risk."
-    if avg_stress >= 8.5 and sleep_hrs <= 5.0:
-        return 2, True, "Safety Override: Severe composite stress (>=8.5/10) with acute sleep deprivation (<=5 hrs)."
-    if isolated_high_distress and avg_stress >= 7.5:
+
+    # Upward deterministic crisis safety overrides
+    if avg_stress >= 8.0 and sleep_hrs <= 5.0:
+        return 2, True, "Safety Override: Severe composite stress (>=8.0/10) with acute sleep deprivation (<=5 hrs)."
+    if isolated_high_distress and avg_stress >= 7.0:
         return 2, True, "Safety Override: Frequent academic impairment with complete social isolation."
+    if interference >= 3 and avg_stress >= 7.5:
+        return 2, True, "Safety Override: Frequent academic impairment with elevated psychosocial stress."
+
+    # Protective Low-Risk calibration (suppresses false crisis escalation on healthy profiles)
+    if avg_stress <= 3.5 and sleep_hrs >= 7.0 and interference <= 1 and exercise_days >= 3.0 and eng_stress <= 2:
+        return 0, False, "Hybrid Calibration: Low stress, healthy sleep (>=7h), regular exercise, and minimal interference."
+
+    # Moderate-Risk calibration when profile is clearly sub-threshold (not acute crisis)
+    if avg_stress < 7.5 and interference <= 2 and sleep_hrs >= 5.5 and not isolated_high_distress:
+        if ml_pred == 2 and avg_stress <= 6.8:
+            return 1, False, "Hybrid Calibration: Moderate stress profile without acute crisis red flags."
+
     return int(ml_pred), False, "Standard ML tier assigned."
 
 
 def predict_wellbeing(user_inputs: Dict[str, Any], art_dir: Path = ARTIFACTS_DIR) -> Dict[str, Any]:
-    """Run end-to-end preprocessing, ML inference, and safety override."""
-    model, scaler, model_cols = load_artifacts(art_dir)
+    """Run end-to-end preprocessing, ML inference, and hybrid safety calibration."""
+    model_or_pipe, scaler, model_cols = load_artifacts(art_dir)
     X_vec = build_single_response_vector(user_inputs, model_cols)
-    X_scaled = scaler.transform(X_vec)
-    probs = model.predict_proba(X_scaled)[0]
+    X_in = scaler.transform(X_vec) if scaler is not None else X_vec
+    probs = model_or_pipe.predict_proba(X_in)[0]
     ml_pred = int(np.argmax(probs))
     final_tier, override_triggered, reason = evaluate_safety_override(user_inputs, ml_pred)
     return {
@@ -276,7 +290,7 @@ def build_personalized_tips(payload: Dict[str, Any], tr: Dict[str, str], tier: i
         tips.append(tr["tip_sleep"])
     if payload["q8_exercise"] in ("0 days (Rarely or never)", "1 to 2 days per week"):
         tips.append(tr["tip_exercise"])
-    if avg_stress >= 6.5 or tier >= 1:
+    if avg_stress >= 6.0 or tier >= 1:
         tips.append(tr["tip_stress"])
     if tier >= 1 or payload["q14_crisis_reach"].startswith("No One"):
         tips.append(tr["tip_connect"])
@@ -286,26 +300,24 @@ def build_personalized_tips(payload: Dict[str, Any], tr: Dict[str, str], tier: i
 
 
 def render_result_dashboard(result: Dict[str, Any], payload: Dict[str, Any], lang: str, tr: Dict[str, str]) -> None:
-    """Render animated risk banner, probability bars, breathing UX, and helpline cards."""
+    """Render animated risk banner, probability bars, breathing UX, and helpline cards via st.html."""
     tier = result["final_tier"]
     localized_tier = RISK_LABELS_I18N[tier][lang]
     tier_msg = tr["low_msg"] if tier == 0 else (tr["mod_msg"] if tier == 1 else tr["high_msg"])
-    override_html = f'<span class="wb-override-pill">{tr["override_badge"]}</span>' if result["override_triggered"] else ""
 
-    st.markdown(
-        f"""
-        <div class="wb-result-card wb-tier-{tier}">
-            <div>
-                <span class="wb-badge wb-badge-{tier}">{localized_tier}</span>
-                {override_html}
-            </div>
-            <p style="margin:0.25rem 0 0 0; font-size:1.02rem; line-height:1.5;">{tier_msg}</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    pill_html = ""
+    if result["override_triggered"]:
+        pill_html = f'<span class="wb-pill">{tr["override_badge"]}</span>'
+    elif tier != result["ml_tier"]:
+        pill_html = f'<span class="wb-pill">{tr["calibrated_badge"]}</span>'
+
+    st.html(
+        f'<div class="wb-result-card wb-tier-{tier}">'
+        f'<div><span class="wb-badge wb-badge-{tier}">{localized_tier}</span>{pill_html}</div>'
+        f'<p style="margin:0.25rem 0 0 0; font-size:1.02rem; line-height:1.5;">{tier_msg}</p>'
+        f'</div>'
     )
 
-    # Animated probability breakdown bars
     bar_colors = {0: "#10b981", 1: "#f59e0b", 2: "#ef4444"}
     prob_keys = [(0, "Low Risk"), (1, "Moderate Risk"), (2, "High Risk")]
     bars_html = [f'<div class="wb-prob-wrap"><div style="font-weight:700;margin-bottom:0.55rem;">{tr["prob_hdr"]}</div>']
@@ -319,50 +331,35 @@ def render_result_dashboard(result: Dict[str, Any], payload: Dict[str, Any], lan
             f'</div>'
         )
     bars_html.append("</div>")
-    st.markdown("".join(bars_html), unsafe_allow_html=True)
+    st.html("".join(bars_html))
 
-    # Helpline cards for High Risk
     if tier == 2:
-        st.markdown(f"### {tr['helpline_hdr']}")
-        st.markdown(
-            f"""
-            <div class="wb-helpline-grid">
-                <div class="wb-helpline-card">
-                    <h4>Tele-MANAS (Govt. of India)</h4>
-                    <p>24/7 Free, Multilingual Support<br/><strong>14416 / 1800-891-4416</strong></p>
-                    <a class="wb-call-link" href="tel:14416">{tr["call_btn"]}: 14416</a>
-                </div>
-                <div class="wb-helpline-card">
-                    <h4>Vandrevala Foundation</h4>
-                    <p>24/7 Confidential Helpline<br/><strong>+91 9999 666 555</strong></p>
-                    <a class="wb-call-link" href="tel:+919999666555">{tr["call_btn"]}: +91 9999 666 555</a>
-                </div>
-                <div class="wb-helpline-card">
-                    <h4>iCall (TISS Mumbai)</h4>
-                    <p>Mon-Sat, 8 AM - 10 PM<br/><strong>9152987821</strong></p>
-                    <a class="wb-call-link" href="tel:9152987821">{tr["call_btn"]}: 9152987821</a>
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
+        st.subheader(tr["helpline_hdr"])
+        st.html(
+            f'<div class="wb-helpline-grid">'
+            f'<div class="wb-helpline-card"><h4>Tele-MANAS (Govt. of India)</h4>'
+            f'<p>24/7 Free, Multilingual Support<br/><strong>14416 / 1800-891-4416</strong></p>'
+            f'<a class="wb-call-link" href="tel:14416">{tr["call_btn"]}: 14416</a></div>'
+            f'<div class="wb-helpline-card"><h4>Vandrevala Foundation</h4>'
+            f'<p>24/7 Confidential Helpline<br/><strong>+91 9999 666 555</strong></p>'
+            f'<a class="wb-call-link" href="tel:+919999666555">{tr["call_btn"]}: +91 9999 666 555</a></div>'
+            f'<div class="wb-helpline-card"><h4>iCall (TISS Mumbai)</h4>'
+            f'<p>Mon-Sat, 8 AM - 10 PM<br/><strong>9152987821</strong></p>'
+            f'<a class="wb-call-link" href="tel:9152987821">{tr["call_btn"]}: 9152987821</a></div>'
+            f'</div>'
         )
 
-    # Personalized wellbeing tips
-    st.markdown(f"#### {tr['tips_hdr']}")
+    st.subheader(tr["tips_hdr"])
     for tip in build_personalized_tips(payload, tr, tier):
-        st.markdown(f'<div class="wb-tip-card">{tip}</div>', unsafe_allow_html=True)
+        st.html(f'<div class="wb-tip-card">{tip}</div>')
 
-    # Guided 4-7-8 animated calming breath widget
     if tier >= 1:
-        st.markdown(
-            f"""
-            <div class="wb-breathe-box">
-                <div style="font-weight:700;font-size:1.02rem;">{tr["breathe_hdr"]}</div>
-                <div style="font-size:0.88rem;opacity:0.85;margin-top:0.2rem;">{tr["breathe_sub"]}</div>
-                <div class="wb-breathe-circle">{tr["breathe_label"]}</div>
-            </div>
-            """,
-            unsafe_allow_html=True,
+        st.html(
+            f'<div class="wb-breathe-box">'
+            f'<div style="font-weight:700;font-size:1.02rem;">{tr["breathe_hdr"]}</div>'
+            f'<div style="font-size:0.88rem;opacity:0.85;margin-top:0.2rem;">{tr["breathe_sub"]}</div>'
+            f'<div class="wb-breathe-circle">{tr["breathe_label"]}</div>'
+            f'</div>'
         )
 
     with st.expander(tr["audit_hdr"]):
@@ -377,10 +374,7 @@ def render_app() -> None:
     tr = UI_TEXT[lang]
     fmt = lambda opt: translate_option(opt, lang)
 
-    st.markdown(
-        f'<div class="wb-hero"><h1>{tr["title"]}</h1><p>{tr["subtitle"]}</p></div>',
-        unsafe_allow_html=True,
-    )
+    st.html(f'<div class="wb-hero"><h1>{tr["title"]}</h1><p>{tr["subtitle"]}</p></div>')
     st.info(tr["privacy"])
 
     if not (ARTIFACTS_DIR / "xgboost_optimized_model.pkl").exists():

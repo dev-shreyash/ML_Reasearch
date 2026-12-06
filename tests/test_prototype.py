@@ -71,8 +71,22 @@ class TestWellbeingPrototype(unittest.TestCase):
         self.assertTrue(triggered)
 
     def test_end_to_end_prediction(self) -> None:
+        res_low = predict_wellbeing(sample_payload(high_stress=False))
+        self.assertEqual(res_low["final_tier"], 0)
+        self.assertAlmostEqual(sum(res_low["probabilities"].values()), 1.0, places=2)
+
+        mod_payload = sample_payload(high_stress=False)
+        mod_payload.update({
+            "q9_acad_pressure": 6,
+            "q10_fin_stress": 6,
+            "q11_peer_stress": 6,
+            "q6_sleep": "6 hours",
+            "q12_interference": "Sometimes (1 to 2 days a week)",
+        })
+        res_mod = predict_wellbeing(mod_payload)
+        self.assertEqual(res_mod["final_tier"], 1)
+
         res_high = predict_wellbeing(sample_payload(high_stress=True))
-        self.assertIn(res_high["final_tier"], (0, 1, 2))
         self.assertEqual(res_high["final_tier"], 2)
         self.assertAlmostEqual(sum(res_high["probabilities"].values()), 1.0, places=2)
 
@@ -92,7 +106,7 @@ class TestWellbeingPrototype(unittest.TestCase):
             + [opt for _, opt in FEATURE_OPTIONS]
         )
         for key in [f"q{i}" for i in range(1, 19)] + [
-            "analyzing", "prob_hdr", "override_badge", "tips_hdr",
+            "analyzing", "prob_hdr", "override_badge", "calibrated_badge", "tips_hdr",
             "breathe_hdr", "breathe_sub", "breathe_label", "call_btn",
             "tip_sleep", "tip_exercise", "tip_stress", "tip_connect", "tip_healthy",
         ]:
