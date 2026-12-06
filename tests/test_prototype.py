@@ -1,4 +1,4 @@
-"""Automated verification tests for ManasSetu feature alignment, zero leakage, and crisis safety override."""
+"""Automated verification tests for feature alignment, zero leakage, and crisis safety override."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from model.feature_engineering import (
 def sample_payload(high_stress: bool = False) -> dict:
     return {
         "q1_geo": GEO_CATEGORIES[2][1],
-        "q2_acad": "Postgraduate — First Year (MCA / MBA / MSc / MA)",
+        "q2_acad": "Postgraduate - First Year (MCA / MBA / MSc / MA)",
         "q3_living": LIVING_CATEGORIES[2][1],
         "q4_lang": LANG_CATEGORIES[1][1],
         "q5_eng_stress": 5 if high_stress else 1,
@@ -45,7 +45,7 @@ def sample_payload(high_stress: bool = False) -> dict:
     }
 
 
-class TestManasSetuPrototype(unittest.TestCase):
+class TestWellbeingPrototype(unittest.TestCase):
     def test_zero_leakage_and_schema_alignment(self) -> None:
         _, _, cols = load_artifacts()
         self.assertEqual(len(cols), 51)

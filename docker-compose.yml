@@ -1,9 +1,9 @@
 services:
-  manassetu:
+  wellbeing:
     build:
       context: .
       network: host
-    container_name: manassetu_demo
+    container_name: wellbeing_demo
     network_mode: host
     user: "1000:1000"
     environment:

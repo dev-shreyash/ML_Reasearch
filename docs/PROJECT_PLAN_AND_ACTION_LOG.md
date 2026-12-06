@@ -1,6 +1,6 @@
-# MCA Research Project — Execution Plan & Live Action Log
+# MCA Research Project - Execution Plan & Live Action Log
 
-**Project:** Anonymous Student Wellbeing Check-In & ML Screening Prototype (*ManasSetu*)  
+**Project:** Anonymous Student Wellbeing Check-In & ML Screening Prototype  
 **Title:** Early Mental Health Screening and Barrier Analysis for College Students in Rural and Semi-Urban Areas Using Machine Learning  
 **Institution:** DES's Navinchandra Mehta Institute of Technology and Development (NMITD), University of Mumbai  
 **Author:** Shreyash Bhosale (Group 12)  
@@ -50,4 +50,5 @@
 - **[2026-12-06 15:53 IST]** Reorganized repository into dedicated folders (`docs/`, `model/`, `app/`, `data/`, `tests/`), updated all script/import paths and `README.md`, and re-verified `docs/build_report_from_template.py` + `tests/test_static_and_csv.py`.
 - **[2026-12-06 15:55 IST]** Added `AGENTS.md` and `CLAUDE.md` repository instructions and prepared new commit.
 - **[2026-12-06 15:58 IST]** Fixed OOXML root namespace prefixes (`mc:Ignorable="w14 wp14"`), fixed `<w:pPr>` child ordering before `<w:bookmarkStart>` on Chapters 1 & 2, expanded Chapters 3–12 with complete tables (`11` total) and narratives, rebuilt `docs/MCA_Research_Report_Final.docx` (`567,560 bytes`), and verified `Paragraphs with pPr not first child: 0` + `3/3` tests OK.
-- **[2026-12-06 16:15 IST]** Added isolated Docker setup (`Dockerfile`, `docker-compose.yml`, `.dockerignore`), built Python 3.12 container image (`researchproject-manassetu:latest`), trained `.pkl` artifacts into `model/artifacts/` inside the workspace, passed all `6/6` tests (`test_prototype.py` + `test_static_and_csv.py`) inside Docker, and started live demo container `manassetu_demo` on `http://localhost:8501`.
+- **[2026-12-06 16:15 IST]** Added isolated Docker setup (`Dockerfile`, `docker-compose.yml`, `.dockerignore`), built Python 3.12 container image (`researchproject-wellbeing:latest`), trained `.pkl` artifacts into `model/artifacts/` inside the workspace, passed all `6/6` tests (`test_prototype.py` + `test_static_and_csv.py`) inside Docker, and started live demo container `wellbeing_demo` on `http://localhost:8501`.
+- **[2026-12-06 16:28 IST]** Removed all references to the temporary tool name and replaced all unicode em-dashes across Python modules, Streamlit UI, Docker config, notebook, Markdown guides, figure titles, and `docs/MCA_Research_Report_Final.docx`; verified `6/6` tests inside Docker and zero remaining occurrences.

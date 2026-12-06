@@ -1,4 +1,4 @@
-"""Shared feature engineering and PHQ-4 labeling module for ManasSetu.
+"""Shared feature engineering and PHQ-4 labeling module for Student Wellbeing Screening.
 
 Ensures 1-to-1 schema alignment between training (`train_pipeline.py`,
 `MCA_Research_analysis_model.ipynb`) and inference (`app.py`) with zero target
@@ -46,8 +46,8 @@ ACADEMIC_LEVEL_MAP: Dict[str, int] = {
     "First Year Undergraduate (UG)": 1,
     "Second Year Undergraduate (UG)": 2,
     "Third / Final Year Undergraduate (UG)": 3,
-    "Postgraduate — First Year (MCA / MBA / MSc / MA)": 4,
-    "Postgraduate — Final Year / Research": 5,
+    "Postgraduate - First Year (MCA / MBA / MSc / MA)": 4,
+    "Postgraduate - Final Year / Research": 5,
 }
 
 SCREEN_TIME_MAP: Dict[str, int] = {
@@ -72,9 +72,9 @@ INTERFERENCE_MAP: Dict[str, int] = {
 }
 
 GEO_CATEGORIES: List[Tuple[str, str]] = [
-    ("Geo_Urban", "Urban / Metro — Major City / Metropolitan Area"),
-    ("Geo_SemiUrban", "Semi-Urban — Tier-2 / Tier-3 Town or Suburb"),
-    ("Geo_Rural", "Rural Area — Village / Gram Panchayat / Taluka"),
+    ("Geo_Urban", "Urban / Metro - Major City / Metropolitan Area"),
+    ("Geo_SemiUrban", "Semi-Urban - Tier-2 / Tier-3 Town or Suburb"),
+    ("Geo_Rural", "Rural Area - Village / Gram Panchayat / Taluka"),
 ]
 
 LIVING_CATEGORIES: List[Tuple[str, str]] = [
@@ -93,7 +93,7 @@ LANG_CATEGORIES: List[Tuple[str, str]] = [
 REACH_CATEGORIES: List[Tuple[str, str]] = [
     ("Reach_Friend", "Close Friend / College Peer"),
     ("Reach_Parents", "Parents / Family Member"),
-    ("Reach_NoOne", "No One — I would prefer to handle it completely alone"),
+    ("Reach_NoOne", "No One - I would prefer to handle it completely alone"),
     ("Reach_FacultyCounselor", "College Faculty / Mentor / Counselor"),
     ("Reach_AnonymousOnline", "An Anonymous Online Helpline or Self-Help Tool"),
 ]
@@ -207,20 +207,25 @@ def derive_phq4_targets(df: pd.DataFrame) -> pd.DataFrame:
     return clean_df
 
 
+def _norm(series: pd.Series) -> pd.Series:
+    """Normalize unicode em-dashes from raw survey exports to ASCII hyphens."""
+    return series.astype(str).str.strip().str.replace("\u2014", "-", regex=False)
+
+
 def build_feature_matrix(df: pd.DataFrame) -> pd.DataFrame:
     """Build strictly leak-free feature matrix X from Q1-Q18 only."""
     cols = resolve_columns(df)
     feats: Dict[str, pd.Series] = {}
 
-    feats["Q2_Academic_Level_Ord"] = df[cols["q2_acad"]].astype(str).str.strip().map(ACADEMIC_LEVEL_MAP)
+    feats["Q2_Academic_Level_Ord"] = _norm(df[cols["q2_acad"]]).map(ACADEMIC_LEVEL_MAP)
     feats["Q5_English_Stress"] = pd.to_numeric(df[cols["q5_eng_stress"]], errors="coerce")
     feats["Q6_Sleep_Hours"] = df[cols["q6_sleep"]].apply(parse_hours)
-    feats["Q7_Screen_Time_Ord"] = df[cols["q7_screen"]].astype(str).str.strip().map(SCREEN_TIME_MAP)
-    feats["Q8_Exercise_Days_Ord"] = df[cols["q8_exercise"]].astype(str).str.strip().map(EXERCISE_MAP)
+    feats["Q7_Screen_Time_Ord"] = _norm(df[cols["q7_screen"]]).map(SCREEN_TIME_MAP)
+    feats["Q8_Exercise_Days_Ord"] = _norm(df[cols["q8_exercise"]]).map(EXERCISE_MAP)
     feats["Q9_Academic_Pressure"] = pd.to_numeric(df[cols["q9_acad_pressure"]], errors="coerce")
     feats["Q10_Financial_Stress"] = pd.to_numeric(df[cols["q10_fin_stress"]], errors="coerce")
     feats["Q11_Peer_FOMO_Stress"] = pd.to_numeric(df[cols["q11_peer_stress"]], errors="coerce")
-    feats["Q12_Stress_Interference_Ord"] = df[cols["q12_interference"]].astype(str).str.strip().map(INTERFERENCE_MAP)
+    feats["Q12_Stress_Interference_Ord"] = _norm(df[cols["q12_interference"]]).map(INTERFERENCE_MAP)
     feats["Q17_Tool_Comfort_Pct"] = df[cols["q17_comfort"]].apply(parse_pct)
 
     feats["Composite_Stress_Index"] = (
@@ -236,7 +241,7 @@ def build_feature_matrix(df: pd.DataFrame) -> pd.DataFrame:
         (REACH_CATEGORIES, "q14_crisis_reach"),
         (COUNSELOR_CATEGORIES, "q15_counselor"),
     ]:
-        series = df[cols[col_key]].astype(str).str.strip()
+        series = _norm(df[cols[col_key]])
         for feat_name, label in groups:
             feats[feat_name] = (series == label).astype(int)
 

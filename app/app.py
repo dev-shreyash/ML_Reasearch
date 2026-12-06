@@ -1,4 +1,4 @@
-"""ManasSetu — Anonymous Student Wellbeing Screening Prototype (Streamlit).
+"""Anonymous Student Wellbeing Screening Prototype (Streamlit).
 
 Supports English, Marathi, and Hindi UI modes, exposes all 18 non-clinical
 predictors (Q1-Q18) aligned 1-to-1 with `model_columns.pkl`, and enforces a
@@ -41,8 +41,8 @@ ARTIFACTS_DIR = ROOT_DIR / "model" / "artifacts"
 
 TRANSLATIONS: Dict[str, Dict[str, str]] = {
     "English": {
-        "title": "ManasSetu — Anonymous Student Wellbeing Check-In",
-        "subtitle": "100% Anonymous • Zero PII Stored • Early Screening & Support Routing",
+        "title": "Anonymous Student Wellbeing Check-In",
+        "subtitle": "100% Anonymous | Zero PII Stored | Early Screening & Support Routing",
         "privacy": "Privacy Guarantee: This screening tool does not collect names, emails, roll numbers, or phone numbers.",
         "sec_demo": "Section A: Academic & Living Context",
         "sec_life": "Section B: Lifestyle & Stress Indicators",
@@ -52,11 +52,11 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "mod_msg": "Moderate Distress Risk: Early stress signals detected. Consider micro-relaxation exercises and talking with a trusted peer or campus counselor.",
         "high_msg": "High Distress Risk: Elevated vulnerability detected. Please reach out for free, confidential support immediately.",
         "helpline_hdr": "24/7 Confidential Support Helplines (India)",
-        "disclaimer": "Disclaimer: ManasSetu is an early non-clinical screening prototype, not a medical diagnosis.",
+        "disclaimer": "Disclaimer: This tool is an early non-clinical screening prototype, not a medical diagnosis.",
     },
     "मराठी (Marathi)": {
-        "title": "मनससेतू — निनावी विद्यार्थी मानसिक स्वास्थ्य तपासणी",
-        "subtitle": "१००% निनावी • कोणतीही वैयक्तिक माहिती साठवली जात नाही",
+        "title": "निनावी विद्यार्थी मानसिक स्वास्थ्य तपासणी",
+        "subtitle": "१००% निनावी | कोणतीही वैयक्तिक माहिती साठवली जात नाही",
         "privacy": "गोपनीयता हमी: हे साधन तुमचे नाव, ईमेल, रोल नंबर किंवा फोन नंबर गोळा करत नाही.",
         "sec_demo": "विभाग अ: शैक्षणिक आणि राहणीमान संदर्भ",
         "sec_life": "विभाग ब: जीवनशैली आणि तणाव निर्देशक",
@@ -66,11 +66,11 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "mod_msg": "मध्यम जोखीम: सुरुवातीचा तणाव जाणवत आहे. श्वसनाचे व्यायाम करा आणि विश्वासू मित्र किंवा समुपदेशकांशी बोला.",
         "high_msg": "उच्च जोखीम: तातडीने मोफत व गोपनीय समुपदेशन घेणे आवश्यक आहे. खालील हेल्पलाइनशी संपर्क साधा.",
         "helpline_hdr": "२४x७ मोफत व गोपनीय मदत हेल्पलाइन (भारत)",
-        "disclaimer": "टीप: मनससेतू हे प्राथमिक तपासणी साधन आहे, वैद्यकीय निदान नाही.",
+        "disclaimer": "टीप: हे प्राथमिक तपासणी साधन आहे, वैद्यकीय निदान नाही.",
     },
     "हिंदी (Hindi)": {
-        "title": "मनससेतु — गुमनाम छात्र मानसिक स्वास्थ्य जांच",
-        "subtitle": "100% गुमनाम • कोई व्यक्तिगत डेटा संग्रहीत नहीं",
+        "title": "गुमनाम छात्र मानसिक स्वास्थ्य जांच",
+        "subtitle": "100% गुमनाम | कोई व्यक्तिगत डेटा संग्रहीत नहीं",
         "privacy": "गोपनीयता गारंटी: यह टूल आपका नाम, ईमेल, रोल नंबर या फोन नंबर एकत्र नहीं करता है।",
         "sec_demo": "खंड A: शैक्षणिक और आवास संदर्भ",
         "sec_life": "खंड B: जीवनशैली और तनाव संकेतक",
@@ -80,7 +80,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "mod_msg": "मध्यम जोखिम: शुरुआती तनाव के संकेत हैं। विश्राम अभ्यास अपनाएं और किसी विश्वसनीय मित्र या काउंसलर से बात करें।",
         "high_msg": "उच्च जोखिम: कृपया तुरंत निःशुल्क और गोपनीय सहायता लें। नीचे दिए गए हेल्पलाइन नंबरों पर संपर्क करें।",
         "helpline_hdr": "24/7 निःशुल्क और गोपनीय हेल्पलाइन (भारत)",
-        "disclaimer": "अस्वीकरण: मनससेतु एक प्रारंभिक स्क्रीनिंग प्रोटोटाइप है, चिकित्सकीय निदान नहीं।",
+        "disclaimer": "अस्वीकरण: यह एक प्रारंभिक स्क्रीनिंग प्रोटोटाइप है, चिकित्सकीय निदान नहीं।",
     },
 }
 
@@ -103,7 +103,7 @@ def evaluate_safety_override(user_inputs: Dict[str, Any], ml_pred: int) -> Tuple
     sleep_hrs = float(str(user_inputs["q6_sleep"]).split()[0])
     isolated_high_distress = (
         user_inputs["q12_interference"] == "Frequently (3 or more days a week)"
-        and user_inputs["q14_crisis_reach"] == "No One — I would prefer to handle it completely alone"
+        and user_inputs["q14_crisis_reach"] == "No One - I would prefer to handle it completely alone"
     )
     if ml_pred == 2:
         return 2, False, "ML model classified profile as High Risk."
@@ -137,7 +137,7 @@ def predict_wellbeing(user_inputs: Dict[str, Any], art_dir: Path = ARTIFACTS_DIR
 
 
 def render_app() -> None:
-    st.set_page_config(page_title="ManasSetu Wellbeing Check-In", page_icon="🧠", layout="centered")
+    st.set_page_config(page_title="Student Wellbeing Check-In", page_icon="🧠", layout="centered")
     lang = st.sidebar.selectbox("Language / भाषा", list(TRANSLATIONS.keys()))
     tr = TRANSLATIONS[lang]
 
@@ -195,11 +195,11 @@ def render_app() -> None:
         tier = result["final_tier"]
 
         if tier == 0:
-            st.success(f"**{result['final_label']}** — {tr['low_msg']}")
+            st.success(f"**{result['final_label']}**: {tr['low_msg']}")
         elif tier == 1:
-            st.warning(f"**{result['final_label']}** — {tr['mod_msg']}")
+            st.warning(f"**{result['final_label']}**: {tr['mod_msg']}")
         else:
-            st.error(f"**{result['final_label']}** — {tr['high_msg']}")
+            st.error(f"**{result['final_label']}**: {tr['high_msg']}")
             st.markdown(f"### {tr['helpline_hdr']}")
             st.markdown(
                 "- **Tele-MANAS (Govt. of India, 24/7 Multilingual):** Call `14416` or `1800-891-4416`\n"

@@ -1,4 +1,4 @@
-"""Leak-free ML training, statistical barrier analysis, and SHAP pipeline for ManasSetu.
+"""Leak-free ML training, statistical barrier analysis, and SHAP pipeline for Student Wellbeing Screening.
 
 Reproduces the exact 7-cell Google Colab pipeline locally (or in Colab) on
 `Copy of Student Wellbeing Survey Responses - Form responses 1.csv`.
@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import re
 from typing import Any, Dict, Tuple
 
 import joblib
@@ -70,7 +71,7 @@ def cramers_v(contingency: pd.DataFrame) -> float:
 def run_statistical_tests(clean_df: pd.DataFrame, X: pd.DataFrame) -> Dict[str, Any]:
     """Run descriptive statistics and Chi-Square / Kruskal-Wallis hypothesis tests."""
     cols = resolve_columns(clean_df)
-    geo_short = clean_df[cols["q1_geo"]].apply(lambda s: str(s).split("—")[0].strip())
+    geo_short = clean_df[cols["q1_geo"]].apply(lambda s: re.split(r"\s+[\u2014-]\s+", str(s))[0].strip())
     is_non_metro = geo_short.isin(["Rural Area", "Semi-Urban"]).map({True: "Rural/Semi-Urban", False: "Urban/Metro"})
 
     ct_risk_geo = pd.crosstab(geo_short, clean_df["Risk_Level"])
@@ -168,7 +169,7 @@ def generate_eda_figures(clean_df: pd.DataFrame, X: pd.DataFrame, stats: Dict[st
     """Save publication-ready EDA and barrier charts."""
     sns.set_theme(style="whitegrid", context="notebook")
     cols = resolve_columns(clean_df)
-    geo_short = clean_df[cols["q1_geo"]].apply(lambda s: str(s).split("—")[0].strip())
+    geo_short = clean_df[cols["q1_geo"]].apply(lambda s: re.split(r"\s+[\u2014-]\s+", str(s))[0].strip())
     risk_named = clean_df["Risk_Level"].map(RISK_LABELS)
 
     # Fig 1: Risk Tier Distribution by Geographic Background
@@ -316,7 +317,7 @@ def main(base_dir: Path | None = None) -> Dict[str, Any]:
     sns.heatmap(cm, annot=True, fmt="d", cmap="Blues",
                 xticklabels=["Low", "Moderate", "High"],
                 yticklabels=["Low", "Moderate", "High"])
-    plt.title("Confusion Matrix — Tuned XGBoost (Held-Out Test Set, n = 34)")
+    plt.title("Confusion Matrix - Tuned XGBoost (Held-Out Test Set, n = 34)")
     plt.ylabel("Actual Ground Truth (PHQ-4)")
     plt.xlabel("Predicted Risk Tier")
     plt.tight_layout()
