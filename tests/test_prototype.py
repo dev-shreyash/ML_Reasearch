@@ -9,15 +9,20 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.app import evaluate_safety_override, load_artifacts, predict_wellbeing
+from app.translations import LANG_HI, LANG_MR, OPTION_I18N, UI_TEXT, translate_option
 from model.feature_engineering import (
+    ACADEMIC_LEVEL_MAP,
     BARRIER_OPTIONS,
     COPING_OPTIONS,
     COUNSELOR_CATEGORIES,
+    EXERCISE_MAP,
     FEATURE_OPTIONS,
     GEO_CATEGORIES,
+    INTERFERENCE_MAP,
     LANG_CATEGORIES,
     LIVING_CATEGORIES,
     REACH_CATEGORIES,
+    SCREEN_TIME_MAP,
     build_single_response_vector,
 )
 
@@ -70,6 +75,31 @@ class TestWellbeingPrototype(unittest.TestCase):
         self.assertIn(res_high["final_tier"], (0, 1, 2))
         self.assertEqual(res_high["final_tier"], 2)
         self.assertAlmostEqual(sum(res_high["probabilities"].values()), 1.0, places=2)
+
+    def test_full_question_and_option_translations(self) -> None:
+        all_canonical_options = (
+            [lbl for _, lbl in GEO_CATEGORIES]
+            + list(ACADEMIC_LEVEL_MAP.keys())
+            + [lbl for _, lbl in LIVING_CATEGORIES]
+            + [lbl for _, lbl in LANG_CATEGORIES]
+            + list(SCREEN_TIME_MAP.keys())
+            + list(EXERCISE_MAP.keys())
+            + list(INTERFERENCE_MAP.keys())
+            + [opt for _, opt in COPING_OPTIONS]
+            + [lbl for _, lbl in REACH_CATEGORIES]
+            + [lbl for _, lbl in COUNSELOR_CATEGORIES]
+            + [opt for _, opt in BARRIER_OPTIONS]
+            + [opt for _, opt in FEATURE_OPTIONS]
+        )
+        for q_key in [f"q{i}" for i in range(1, 19)]:
+            self.assertNotEqual(UI_TEXT[LANG_MR][q_key], UI_TEXT["English"][q_key])
+            self.assertNotEqual(UI_TEXT[LANG_HI][q_key], UI_TEXT["English"][q_key])
+        for opt in all_canonical_options:
+            self.assertIn(opt, OPTION_I18N)
+            self.assertTrue(translate_option(opt, LANG_MR).strip())
+            self.assertTrue(translate_option(opt, LANG_HI).strip())
+            self.assertNotEqual(translate_option(opt, LANG_MR), opt)
+            self.assertNotEqual(translate_option(opt, LANG_HI), opt)
 
 
 if __name__ == "__main__":

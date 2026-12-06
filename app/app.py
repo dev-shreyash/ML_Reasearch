@@ -1,9 +1,8 @@
 """Anonymous Student Wellbeing Screening Prototype (Streamlit).
 
-Supports English, Marathi, and Hindi UI modes, exposes all 18 non-clinical
-predictors (Q1-Q18) aligned 1-to-1 with `model_columns.pkl`, and enforces a
-deterministic crisis safety override routing high-risk students to Tele-MANAS,
-Vandrevala Foundation, and iCall (TISS).
+Supports full English, Marathi, and Hindi localization across all headings,
+18 non-clinical questions (Q1-Q18), and answer options aligned 1-to-1 with
+`model_columns.pkl`, with deterministic Tele-MANAS crisis safety routing.
 """
 
 from __future__ import annotations
@@ -20,6 +19,7 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from app.translations import RISK_LABELS_I18N, UI_TEXT, translate_option
 from model.feature_engineering import (
     ACADEMIC_LEVEL_MAP,
     BARRIER_OPTIONS,
@@ -38,51 +38,6 @@ from model.feature_engineering import (
 )
 
 ARTIFACTS_DIR = ROOT_DIR / "model" / "artifacts"
-
-TRANSLATIONS: Dict[str, Dict[str, str]] = {
-    "English": {
-        "title": "Anonymous Student Wellbeing Check-In",
-        "subtitle": "100% Anonymous | Zero PII Stored | Early Screening & Support Routing",
-        "privacy": "Privacy Guarantee: This screening tool does not collect names, emails, roll numbers, or phone numbers.",
-        "sec_demo": "Section A: Academic & Living Context",
-        "sec_life": "Section B: Lifestyle & Stress Indicators",
-        "sec_barriers": "Section C: Coping & Help-Seeking Barriers",
-        "submit": "Run Anonymous Wellbeing Check",
-        "low_msg": "Low Distress Risk: Continue healthy sleep, physical activity, and peer connection habits.",
-        "mod_msg": "Moderate Distress Risk: Early stress signals detected. Consider micro-relaxation exercises and talking with a trusted peer or campus counselor.",
-        "high_msg": "High Distress Risk: Elevated vulnerability detected. Please reach out for free, confidential support immediately.",
-        "helpline_hdr": "24/7 Confidential Support Helplines (India)",
-        "disclaimer": "Disclaimer: This tool is an early non-clinical screening prototype, not a medical diagnosis.",
-    },
-    "मराठी (Marathi)": {
-        "title": "निनावी विद्यार्थी मानसिक स्वास्थ्य तपासणी",
-        "subtitle": "१००% निनावी | कोणतीही वैयक्तिक माहिती साठवली जात नाही",
-        "privacy": "गोपनीयता हमी: हे साधन तुमचे नाव, ईमेल, रोल नंबर किंवा फोन नंबर गोळा करत नाही.",
-        "sec_demo": "विभाग अ: शैक्षणिक आणि राहणीमान संदर्भ",
-        "sec_life": "विभाग ब: जीवनशैली आणि तणाव निर्देशक",
-        "sec_barriers": "विभाग क: तणाव निवारण आणि मदतीतील अडथळे",
-        "submit": "निनावी तपासणी पूर्ण करा",
-        "low_msg": "कमी जोखीम: तुमची झोप, व्यायाम आणि मित्रांशी संवाद या चांगल्या सवयी सुरू ठेवा.",
-        "mod_msg": "मध्यम जोखीम: सुरुवातीचा तणाव जाणवत आहे. श्वसनाचे व्यायाम करा आणि विश्वासू मित्र किंवा समुपदेशकांशी बोला.",
-        "high_msg": "उच्च जोखीम: तातडीने मोफत व गोपनीय समुपदेशन घेणे आवश्यक आहे. खालील हेल्पलाइनशी संपर्क साधा.",
-        "helpline_hdr": "२४x७ मोफत व गोपनीय मदत हेल्पलाइन (भारत)",
-        "disclaimer": "टीप: हे प्राथमिक तपासणी साधन आहे, वैद्यकीय निदान नाही.",
-    },
-    "हिंदी (Hindi)": {
-        "title": "गुमनाम छात्र मानसिक स्वास्थ्य जांच",
-        "subtitle": "100% गुमनाम | कोई व्यक्तिगत डेटा संग्रहीत नहीं",
-        "privacy": "गोपनीयता गारंटी: यह टूल आपका नाम, ईमेल, रोल नंबर या फोन नंबर एकत्र नहीं करता है।",
-        "sec_demo": "खंड A: शैक्षणिक और आवास संदर्भ",
-        "sec_life": "खंड B: जीवनशैली और तनाव संकेतक",
-        "sec_barriers": "खंड C: मुकाबला करने के तरीके और बाधाएं",
-        "submit": "गुमनाम जांच शुरू करें",
-        "low_msg": "कम जोखिम: अपनी स्वस्थ नींद, व्यायाम और मित्रों से संवाद की आदतें जारी रखें।",
-        "mod_msg": "मध्यम जोखिम: शुरुआती तनाव के संकेत हैं। विश्राम अभ्यास अपनाएं और किसी विश्वसनीय मित्र या काउंसलर से बात करें।",
-        "high_msg": "उच्च जोखिम: कृपया तुरंत निःशुल्क और गोपनीय सहायता लें। नीचे दिए गए हेल्पलाइन नंबरों पर संपर्क करें।",
-        "helpline_hdr": "24/7 निःशुल्क और गोपनीय हेल्पलाइन (भारत)",
-        "disclaimer": "अस्वीकरण: यह एक प्रारंभिक स्क्रीनिंग प्रोटोटाइप है, चिकित्सकीय निदान नहीं।",
-    },
-}
 
 
 def load_artifacts(art_dir: Path = ARTIFACTS_DIR) -> Tuple[Any, Any, List[str]]:
@@ -138,8 +93,9 @@ def predict_wellbeing(user_inputs: Dict[str, Any], art_dir: Path = ARTIFACTS_DIR
 
 def render_app() -> None:
     st.set_page_config(page_title="Student Wellbeing Check-In", page_icon="🧠", layout="centered")
-    lang = st.sidebar.selectbox("Language / भाषा", list(TRANSLATIONS.keys()))
-    tr = TRANSLATIONS[lang]
+    lang = st.sidebar.selectbox("Language / भाषा", list(UI_TEXT.keys()))
+    tr = UI_TEXT[lang]
+    fmt = lambda opt: translate_option(opt, lang)
 
     st.title(tr["title"])
     st.caption(tr["subtitle"])
@@ -152,32 +108,38 @@ def render_app() -> None:
 
     with st.form("wellbeing_form"):
         st.subheader(tr["sec_demo"])
-        q1_geo = st.selectbox("1. College / Home Location", [lbl for _, lbl in GEO_CATEGORIES])
-        q2_acad = st.selectbox("2. Current Academic Level", list(ACADEMIC_LEVEL_MAP.keys()))
-        q3_living = st.selectbox("3. Living Arrangement", [lbl for _, lbl in LIVING_CATEGORIES])
-        q4_lang = st.selectbox("4. Most Natural Language for Expressing Stress", [lbl for _, lbl in LANG_CATEGORIES])
-        q5_eng_stress = st.slider("5. Stress from Studying/Presenting in English (1–5)", 1, 5, 3)
+        q1_geo = st.selectbox(tr["q1"], [lbl for _, lbl in GEO_CATEGORIES], format_func=fmt)
+        q2_acad = st.selectbox(tr["q2"], list(ACADEMIC_LEVEL_MAP.keys()), format_func=fmt)
+        q3_living = st.selectbox(tr["q3"], [lbl for _, lbl in LIVING_CATEGORIES], format_func=fmt)
+        q4_lang = st.selectbox(tr["q4"], [lbl for _, lbl in LANG_CATEGORIES], format_func=fmt)
+        q5_eng_stress = st.slider(tr["q5"], 1, 5, 3)
 
         st.subheader(tr["sec_life"])
         q6_sleep = st.select_slider(
-            "6. Average Daily Sleep (past 2 weeks)",
+            tr["q6"],
             options=[f"{x:g} hours" for x in [3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10]],
             value="6.5 hours",
+            format_func=lambda v: v.replace("hours", tr["hours_unit"]),
         )
-        q7_screen = st.selectbox("7. Daily Recreational Screen Time", list(SCREEN_TIME_MAP.keys()))
-        q8_exercise = st.selectbox("8. Physical Exercise / Walk (Days per Week)", list(EXERCISE_MAP.keys()))
-        q9_acad_pressure = st.slider("9. Academic, Exam & Placement Pressure (1–10)", 1, 10, 6)
-        q10_fin_stress = st.slider("10. Financial or Family Expectation Stress (1–10)", 1, 10, 5)
-        q11_peer_stress = st.slider("11. Peer Comparison / Social Media FOMO Stress (1–10)", 1, 10, 5)
-        q12_interference = st.selectbox("12. Stress Interfering with Studies/Classes (Past Month)", list(INTERFERENCE_MAP.keys()))
+        q7_screen = st.selectbox(tr["q7"], list(SCREEN_TIME_MAP.keys()), format_func=fmt)
+        q8_exercise = st.selectbox(tr["q8"], list(EXERCISE_MAP.keys()), format_func=fmt)
+        q9_acad_pressure = st.slider(tr["q9"], 1, 10, 6)
+        q10_fin_stress = st.slider(tr["q10"], 1, 10, 5)
+        q11_peer_stress = st.slider(tr["q11"], 1, 10, 5)
+        q12_interference = st.selectbox(tr["q12"], list(INTERFERENCE_MAP.keys()), format_func=fmt)
 
         st.subheader(tr["sec_barriers"])
-        q13_coping = st.multiselect("13. Usual Coping Strategies", [opt for _, opt in COPING_OPTIONS], default=[COPING_OPTIONS[3][1]])
-        q14_crisis_reach = st.selectbox("14. First Point of Contact in a Crisis", [lbl for _, lbl in REACH_CATEGORIES])
-        q15_counselor = st.selectbox("15. Campus Counselor Accessibility", [lbl for _, lbl in COUNSELOR_CATEGORIES])
-        q16_barriers = st.multiselect("16. Biggest Barriers to Seeking Professional Help", [opt for _, opt in BARRIER_OPTIONS])
-        q17_comfort = st.slider("17. Comfort Using Anonymous Regional Tool (%)", 0, 100, 70, step=5)
-        q18_features = st.multiselect("18. Most Useful Platform Features", [opt for _, opt in FEATURE_OPTIONS])
+        q13_coping = st.multiselect(
+            tr["q13"],
+            [opt for _, opt in COPING_OPTIONS],
+            default=[COPING_OPTIONS[3][1]],
+            format_func=fmt,
+        )
+        q14_crisis_reach = st.selectbox(tr["q14"], [lbl for _, lbl in REACH_CATEGORIES], format_func=fmt)
+        q15_counselor = st.selectbox(tr["q15"], [lbl for _, lbl in COUNSELOR_CATEGORIES], format_func=fmt)
+        q16_barriers = st.multiselect(tr["q16"], [opt for _, opt in BARRIER_OPTIONS], format_func=fmt)
+        q17_comfort = st.slider(tr["q17"], 0, 100, 70, step=5)
+        q18_features = st.multiselect(tr["q18"], [opt for _, opt in FEATURE_OPTIONS], format_func=fmt)
 
         submitted = st.form_submit_button(tr["submit"], type="primary")
 
@@ -193,21 +155,18 @@ def render_app() -> None:
         }
         result = predict_wellbeing(payload)
         tier = result["final_tier"]
+        localized_tier = RISK_LABELS_I18N[tier][lang]
 
         if tier == 0:
-            st.success(f"**{result['final_label']}**: {tr['low_msg']}")
+            st.success(f"**{localized_tier}**: {tr['low_msg']}")
         elif tier == 1:
-            st.warning(f"**{result['final_label']}**: {tr['mod_msg']}")
+            st.warning(f"**{localized_tier}**: {tr['mod_msg']}")
         else:
-            st.error(f"**{result['final_label']}**: {tr['high_msg']}")
+            st.error(f"**{localized_tier}**: {tr['high_msg']}")
             st.markdown(f"### {tr['helpline_hdr']}")
-            st.markdown(
-                "- **Tele-MANAS (Govt. of India, 24/7 Multilingual):** Call `14416` or `1800-891-4416`\n"
-                "- **Vandrevala Foundation (24/7):** `+91 9999 666 555`\n"
-                "- **iCall (TISS Mumbai, Mon–Sat 8 AM–10 PM):** `9152987821`"
-            )
+            st.markdown(tr["helpline_lines"])
 
-        with st.expander("Screening Probabilities & Safety Audit"):
+        with st.expander(tr["audit_hdr"]):
             st.json(result)
 
     st.caption(tr["disclaimer"])

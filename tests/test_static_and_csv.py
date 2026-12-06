@@ -18,6 +18,7 @@ class TestStaticAndCSVParity(unittest.TestCase):
             "model/feature_engineering.py",
             "model/train_pipeline.py",
             "app/app.py",
+            "app/translations.py",
             "docs/build_report_from_template.py",
             "tests/test_prototype.py",
         ]:
