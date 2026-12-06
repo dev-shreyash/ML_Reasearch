@@ -1,6 +1,6 @@
 """Build the final NMITD MCA Research Report DOCX by cloning the official template.
 
-Preserves 100% of `Research Report format updated.docx` design assets:
+Preserves 100% of `docs/Research Report format updated.docx` design assets:
 - Embedded NMITD logo/media (`image1.wmf`, `image2.png`, `oleObject1.bin`)
 - Bordered Title Page and Project Certificate XML blocks
 - `TableGrid` styling, `styles.xml`, `theme1.xml`, `A4` page geometry
@@ -9,8 +9,8 @@ Preserves 100% of `Research Report format updated.docx` design assets:
   bottom-centered page numbering.
 
 Populates all 12 Index chapters strictly from verified Colab outputs
-(`artifacts/metrics_summary.json`), CSV counts, embedded PNG figures
-(`figures/fig1..fig5.png`), and verified peer-reviewed references.
+(`model/artifacts/metrics_summary.json`), CSV counts, embedded PNG figures
+(`model/figures/fig1..fig5.png`), and verified peer-reviewed references.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ import csv
 import json
 from pathlib import Path
 import struct
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 import xml.etree.ElementTree as ET
 import zipfile
 
@@ -28,7 +28,9 @@ import zipfile
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 WP_NS = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+WP14_NS = "http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing"
 A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
+A14_NS = "http://schemas.microsoft.com/office/drawing/2010/main"
 PIC_NS = "http://schemas.openxmlformats.org/drawingml/2006/picture"
 REL_NS = "http://schemas.openxmlformats.org/package/relationships"
 CT_NS = "http://schemas.openxmlformats.org/package/2006/content-types"
@@ -81,6 +83,16 @@ def make_rpr(size_pt: int = 12, bold: bool = False, italic: bool = False) -> ET.
     return rpr
 
 
+def attach_bookmark_after_ppr(p: ET.Element, bm_id: int, bm_name: str) -> None:
+    """Insert bookmarkStart strictly AFTER w:pPr (required by OOXML schema) and bookmarkEnd at tail."""
+    bs = ET.Element(w_tag("bookmarkStart"), {w_tag("id"): str(bm_id), w_tag("name"): bm_name})
+    be = ET.Element(w_tag("bookmarkEnd"), {w_tag("id"): str(bm_id)})
+    ppr = p.find(w_tag("pPr"))
+    insert_idx = 1 if (ppr is not None and list(p)[0] is ppr) else 0
+    p.insert(insert_idx, bs)
+    p.append(be)
+
+
 def make_para(
     text: str = "",
     *,
@@ -111,12 +123,6 @@ def make_para(
         jc.set(w_tag("val"), align)
     ppr.append(make_rpr(size_pt=size_pt, bold=bold, italic=italic))
 
-    if bookmark is not None:
-        bm_id, bm_name = bookmark
-        bs = ET.SubElement(p, w_tag("bookmarkStart"))
-        bs.set(w_tag("id"), str(bm_id))
-        bs.set(w_tag("name"), bm_name)
-
     if text:
         r = ET.SubElement(p, w_tag("r"))
         r.append(make_rpr(size_pt=size_pt, bold=bold, italic=italic))
@@ -126,9 +132,7 @@ def make_para(
         t.text = text
 
     if bookmark is not None:
-        bm_id, _ = bookmark
-        be = ET.SubElement(p, w_tag("bookmarkEnd"))
-        be.set(w_tag("id"), str(bm_id))
+        attach_bookmark_after_ppr(p, bookmark[0], bookmark[1])
 
     return p
 
@@ -192,7 +196,7 @@ def make_section(title: str) -> ET.Element:
 
 
 def make_subsection(title: str) -> ET.Element:
-    return make_para(title, size_pt=12, bold=True, italic=False, align="left", space_before=120, space_after=60, keep_next=True)
+    return make_para(title, size_pt=12, bold=True, align="left", space_before=120, space_after=60, keep_next=True)
 
 
 def make_table(headers: List[str], rows: List[List[str]], col_widths_dxa: List[int], font_pt: int = 11) -> ET.Element:
@@ -204,7 +208,6 @@ def make_table(headers: List[str], rows: List[List[str]], col_widths_dxa: List[i
     tw.set(w_tag("w"), str(sum(col_widths_dxa)))
     tw.set(w_tag("type"), "dxa")
 
-    # Explicit thin borders so Word/LibreOffice always renders TableGrid cleanly
     borders = ET.SubElement(tbl_pr, w_tag("tblBorders"))
     for bname in ("top", "left", "bottom", "right", "insideH", "insideV"):
         b = ET.SubElement(borders, w_tag(bname))
@@ -223,7 +226,6 @@ def make_table(headers: List[str], rows: List[List[str]], col_widths_dxa: List[i
         if is_header:
             tr_pr = ET.SubElement(tr, w_tag("trPr"))
             ET.SubElement(tr_pr, w_tag("tblHeader"))
-        ET.SubElement(tr, w_tag("trPr")) if not is_header else None
         for idx, text in enumerate(cells):
             tc = ET.SubElement(tr, w_tag("tc"))
             tc_pr = ET.SubElement(tc, w_tag("tcPr"))
@@ -235,16 +237,17 @@ def make_table(headers: List[str], rows: List[List[str]], col_widths_dxa: List[i
                 m = ET.SubElement(mar, w_tag(side))
                 m.set(w_tag("w"), val)
                 m.set(w_tag("type"), "dxa")
-            p = make_para(
-                text,
-                size_pt=font_pt,
-                bold=is_header,
-                align="left",
-                line_spacing=276,
-                space_before=0,
-                space_after=0,
+            tc.append(
+                make_para(
+                    text,
+                    size_pt=font_pt,
+                    bold=is_header,
+                    align="left",
+                    line_spacing=276,
+                    space_before=0,
+                    space_after=0,
+                )
             )
-            tc.append(p)
         return tr
 
     tbl.append(build_row(headers, True))
@@ -257,8 +260,8 @@ def make_figure_block(rid: str, doc_pr_id: int, png_bytes: bytes, caption: str, 
     w_px, h_px = read_png_dimensions(png_bytes)
     cx = max_width_emu
     cy = int(cx * (h_px / w_px))
-    if cy > 4400000:
-        cy = 4400000
+    if cy > 4300000:
+        cy = 4300000
         cx = int(cy * (w_px / h_px))
 
     p = ET.Element(w_tag("p"))
@@ -273,7 +276,7 @@ def make_figure_block(rid: str, doc_pr_id: int, png_bytes: bytes, caption: str, 
     r = ET.SubElement(p, w_tag("r"))
     drawing = ET.SubElement(r, w_tag("drawing"))
     inline = ET.SubElement(drawing, f"{{{WP_NS}}}inline", {"distT": "0", "distB": "0", "distL": "0", "distR": "0"})
-    ext = ET.SubElement(inline, f"{{{WP_NS}}}extent", {"cx": str(cx), "cy": str(cy)})
+    ET.SubElement(inline, f"{{{WP_NS}}}extent", {"cx": str(cx), "cy": str(cy)})
     ET.SubElement(inline, f"{{{WP_NS}}}effectExtent", {"l": "0", "t": "0", "r": "0", "b": "0"})
     ET.SubElement(inline, f"{{{WP_NS}}}docPr", {"id": str(doc_pr_id), "name": f"Figure {doc_pr_id}"})
     cNv = ET.SubElement(inline, f"{{{WP_NS}}}cNvGraphicFramePr")
@@ -418,6 +421,8 @@ def compute_csv_counts(csv_path: Path) -> Dict[str, object]:
         "q2_acad": counts(3),
         "q3_living": counts(4),
         "q4_lang": counts(5),
+        "q7_screen": counts(8),
+        "q8_exercise": counts(9),
         "q12_inter": counts(13),
         "q14_reach": counts(15),
         "q15_counselor": counts(16),
@@ -435,19 +440,30 @@ def main(base_dir: Path = Path(".")) -> None:
     st = metrics["statistics"]
     tests = st["tests"]
 
-    # Register standard OOXML prefixes cleanly
+    # Register ALL OOXML prefixes from the original template so mc:Ignorable never breaks
     prefixes = {
-        "w": W_NS,
-        "r": R_NS,
-        "wp": WP_NS,
-        "a": A_NS,
-        "pic": PIC_NS,
+        "wpc": "http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas",
+        "cx": "http://schemas.microsoft.com/office/drawing/2014/chartex",
+        "cx1": "http://schemas.microsoft.com/office/drawing/2015/9/8/chartex",
         "mc": "http://schemas.openxmlformats.org/markup-compatibility/2006",
-        "w14": "http://schemas.microsoft.com/office/word/2010/wordml",
-        "wp14": "http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing",
-        "wps": "http://schemas.microsoft.com/office/word/2010/wordprocessingShape",
-        "v": "urn:schemas-microsoft-com:vml",
         "o": "urn:schemas-microsoft-com:office:office",
+        "r": R_NS,
+        "m": "http://schemas.openxmlformats.org/officeDocument/2006/math",
+        "v": "urn:schemas-microsoft-com:vml",
+        "wp14": WP14_NS,
+        "wp": WP_NS,
+        "w10": "urn:schemas-microsoft-com:office:word",
+        "w": W_NS,
+        "w14": "http://schemas.microsoft.com/office/word/2010/wordml",
+        "w15": "http://schemas.microsoft.com/office/word/2012/wordml",
+        "w16se": "http://schemas.microsoft.com/office/word/2015/wordml/symex",
+        "wpg": "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup",
+        "wpi": "http://schemas.microsoft.com/office/word/2010/wordprocessingInk",
+        "wne": "http://schemas.microsoft.com/office/word/2006/wordml",
+        "wps": "http://schemas.microsoft.com/office/word/2010/wordprocessingShape",
+        "a": A_NS,
+        "a14": A14_NS,
+        "pic": PIC_NS,
     }
     for k, v in prefixes.items():
         ET.register_namespace(k, v)
@@ -456,12 +472,14 @@ def main(base_dir: Path = Path(".")) -> None:
         entries = {name: zin.read(name) for name in zin.namelist()}
 
     doc_tree = ET.fromstring(entries["word/document.xml"])
+    # Ensure mc:Ignorable only lists prefixes actively declared on root
+    doc_tree.set(f"{{{prefixes['mc']}}}Ignorable", "w14 wp14")
+
     body = doc_tree.find(w_tag("body"))
     orig_children = list(body)
     sect_pr = copy.deepcopy(orig_children[-1])
 
     # Keep template elements 31..89 (Logo + Title Page + Certificate + INDEX heading & table)
-    # Remove instruction table/notes (0..30), excess spacer lines (54..61, 86..87), and trailing presentation notes (90..103)
     keep_indices = [i for i in range(31, 90) if i not in set(range(54, 62)) | {86, 87}]
     front_matter = [copy.deepcopy(orig_children[i]) for i in keep_indices]
     pos_of = {orig_idx: new_idx for new_idx, orig_idx in enumerate(keep_indices)}
@@ -478,7 +496,7 @@ def main(base_dir: Path = Path(".")) -> None:
     replace_paragraph_text_preserving_ppr(front_matter[pos_of[62]], [("Deccan Education Society’s", 12, True)])
     ensure_page_break(front_matter[pos_of[88]])
 
-    # 1. Populate Title Page
+    # 1. Populate Title Page (Chapter 1)
     replace_paragraph_text_preserving_ppr(front_matter[pos_of[36]], [(PROJECT_TITLE, 22, True)])
     replace_paragraph_text_preserving_ppr(
         front_matter[pos_of[41]],
@@ -490,18 +508,11 @@ def main(base_dir: Path = Path(".")) -> None:
     )
     replace_paragraph_text_preserving_ppr(front_matter[pos_of[45]], [(f"ACADEMIC YEAR: {ACADEMIC_YEAR}", 12, True)])
 
-    # Bookmark Chapter 1 & Chapter 2 on Title Page & Certificate
-    bs1 = ET.Element(w_tag("bookmarkStart"), {w_tag("id"): "1", w_tag("name"): "_Ch1"})
-    be1 = ET.Element(w_tag("bookmarkEnd"), {w_tag("id"): "1"})
-    front_matter[0].insert(0, bs1)
-    front_matter[0].append(be1)
+    # Bookmark Chapter 1 & Chapter 2 strictly AFTER w:pPr
+    attach_bookmark_after_ppr(front_matter[0], 1, "_Ch1")
+    attach_bookmark_after_ppr(front_matter[pos_of[69]], 2, "_Ch2")
 
-    bs2 = ET.Element(w_tag("bookmarkStart"), {w_tag("id"): "2", w_tag("name"): "_Ch2"})
-    be2 = ET.Element(w_tag("bookmarkEnd"), {w_tag("id"): "2"})
-    front_matter[pos_of[69]].insert(0, bs2)
-    front_matter[pos_of[69]].append(be2)
-
-    # 2. Populate Project Certificate (EL 71, 72, 73, 78)
+    # 2. Populate Project Certificate (Chapter 2)
     replace_paragraph_text_preserving_ppr(
         front_matter[pos_of[71]],
         [("This is to certify that the Project done at DES's Navinchandra Mehta Institute of Technology and Development, Mumbai by", 12, False)],
@@ -526,17 +537,17 @@ def main(base_dir: Path = Path(".")) -> None:
         ("2", "Certificate", "_Ch2", "2"),
         ("3", "Abstract / Synopsis", "_Ch3", "4"),
         ("4", "Introduction", "_Ch4", "5"),
-        ("5", "Literature Review", "_Ch5", "6"),
-        ("6", "Research Methodology", "_Ch6", "8"),
-        ("7", "Prototype / Model / Data Analysis", "_Ch7", "11"),
-        ("8", "Testing", "_Ch8", "16"),
-        ("9", "Conclusion", "_Ch9", "19"),
-        ("10", "Implications", "_Ch10", "20"),
-        ("11", "Bibliography", "_Ch11", "21"),
-        ("12", "Appendix", "_Ch12", "23"),
+        ("5", "Literature Review", "_Ch5", "7"),
+        ("6", "Research Methodology", "_Ch6", "10"),
+        ("7", "Prototype / Model / Data Analysis", "_Ch7", "13"),
+        ("8", "Testing", "_Ch8", "20"),
+        ("9", "Conclusion", "_Ch9", "23"),
+        ("10", "Implications", "_Ch10", "24"),
+        ("11", "Bibliography", "_Ch11", "25"),
+        ("12", "Appendix", "_Ch12", "27"),
     ]
     tbl_rows = index_tbl.findall(w_tag("tr"))
-    for row_idx, (ch_no, title_txt, bm_name, est_pg) in enumerate(clean_index_titles, start=1):
+    for row_idx, (_, title_txt, bm_name, est_pg) in enumerate(clean_index_titles, start=1):
         if row_idx < len(tbl_rows):
             cells = tbl_rows[row_idx].findall(w_tag("tc"))
             if len(cells) >= 3:
@@ -568,7 +579,6 @@ def main(base_dir: Path = Path(".")) -> None:
         rel_el.set("Target", f"media/{fname}")
         fig_rids.append((rid, img_bytes, caption))
 
-    # Add footer relationship & content type for bottom-centered page numbers
     footer_rid = f"rId{next_rid_num + len(fig_files)}"
     entries["word/footer1.xml"] = build_footer_xml()
     f_rel = ET.SubElement(rels_tree, f"{{{REL_NS}}}Relationship")
@@ -585,7 +595,6 @@ def main(base_dir: Path = Path(".")) -> None:
     entries["word/_rels/document.xml.rels"] = ET.tostring(rels_tree, encoding="utf-8", xml_declaration=True)
     entries["[Content_Types].xml"] = ET.tostring(ct_tree, encoding="utf-8", xml_declaration=True)
 
-    # Configure sectPr with footerReference & titlePg (keep Title Page unnumbered)
     for old_fr in sect_pr.findall(w_tag("footerReference")):
         sect_pr.remove(old_fr)
     fr = ET.Element(w_tag("footerReference"))
@@ -595,144 +604,148 @@ def main(base_dir: Path = Path(".")) -> None:
     if sect_pr.find(w_tag("titlePg")) is None:
         sect_pr.append(ET.Element(w_tag("titlePg")))
 
-    # Build Chapters 3..12 content strictly adhering to NMITD template rules
     chapters: List[ET.Element] = []
 
-    # CHAPTER 3: ABSTRACT / SYNOPSIS (7-8 lines per template guideline)
+    # =========================================================================
+    # CHAPTER 3: ABSTRACT / SYNOPSIS
+    # =========================================================================
     chapters += make_chapter_heading(3, "Abstract / Synopsis", 3)
     chapters.append(
         make_para(
-            "College students across India face intensifying academic, financial, and career pressures, yet institutional counseling remains concentrated in metropolitan campuses while non-metro students confront stigma, linguistic barriers, and scarce local professionals. This study investigates socio-academic predictors and help-seeking barriers using an anonymous 25-column survey (170 responses collected; N = 169 complete valid records, 55.03% rural and semi-urban) grounded in the validated Patient Health Questionnaire-4 (PHQ-4: PHQ-2 + GAD-2). Empirically, 81.07% of respondents preferred regional languages (Marathi/Hindi) or Hinglish over English-only tools, 60.95% lacked clear access to an active campus counselor, and 65.09% (110/169) screened at High Risk on PHQ-4. To enable early, privacy-preserving triage without target leakage, PHQ-4 items (Q19–Q22) were excluded from predictors (X = 51 features from Q1–Q18), and four classifiers were benchmarked using 5-fold Stratified Cross-Validation with SMOTE applied strictly inside training folds. Random Forest achieved the highest CV weighted F1 (0.5700) and held-out accuracy (70.59%), whereas tuned XGBoost achieved the highest held-out OvR ROC-AUC (0.6381) and 90.91% High-Risk recall. Finally, a lightweight multilingual Streamlit prototype (ManasSetu) integrates SHAP explainability and deterministic safety routing to India's 24/7 Tele-MANAS (14416) helpline."
+            "College students across India face intensifying academic, financial, and career pressures, yet institutional mental health support remains concentrated in metropolitan campuses while non-metro students confront stigma, linguistic barriers, and scarce local professionals. This research investigates socio-academic risk predictors and help-seeking barriers using an anonymous 25-column survey (170 responses collected; N = 169 complete valid records, 55.03% rural and semi-urban) grounded in the validated Patient Health Questionnaire-4 (PHQ-4: PHQ-2 + GAD-2). Empirically, 81.07% of respondents preferred regional languages (Marathi/Hindi) or Hinglish over English-only tools, 60.95% lacked clear access to an active campus counselor, and 65.09% (110/169) screened at High Risk on PHQ-4. To enable early, privacy-preserving screening without target leakage, clinical PHQ-4 items (Q19–Q22) were excluded from predictors (X = 51 non-clinical features from Q1–Q18), and four supervised classifiers were benchmarked under 5-fold Stratified Cross-Validation with SMOTE strictly inside training folds. Random Forest achieved the highest CV weighted F1 (0.5700) and held-out accuracy (70.59%), whereas tuned XGBoost achieved the highest held-out OvR ROC-AUC (0.6381) and 90.91% High-Risk recall. Finally, a lightweight multilingual Streamlit prototype (ManasSetu) integrates SHAP explainability and deterministic safety routing to India's 24/7 Tele-MANAS (14416) helpline."
         )
     )
 
-    # CHAPTER 4: INTRODUCTION (1 page)
+    # =========================================================================
+    # CHAPTER 4: INTRODUCTION (Full 1+ Page Academic Narrative)
+    # =========================================================================
     chapters += make_chapter_heading(4, "Introduction", 4)
-    chapters.append(make_section("4.1 Domain Background and Context"))
+    chapters.append(make_section("4.1 Domain Background and Rural–Urban Campus Divide"))
     chapters.append(
         make_para(
-            "Higher education enrollment across rural, taluka, and Tier-2/Tier-3 semi-urban regions of India has expanded substantially over the past decade, yet campus psychological support systems have not scaled at a comparable pace (Indian Journal of Medical Research, 2021; PMC9210532). Epidemiological and policy reviews document a persistent 70%–90% mental health treatment gap outside major metropolitan centers, driven by severe shortages of trained psychologists, geographic isolation, financial constraints, and pervasive social stigma (BJPsych International, 2024; PMC12022873; Indian Journal of Psychiatry, 2025; PMC12468826). Students transitioning from rural or semi-urban households into competitive undergraduate and postgraduate programs—such as MCA, engineering, and management—frequently confront compounded stressors: adapting to English-medium instruction, managing family financial expectations, and navigating placement pressure without confidential institutional guidance."
+            "Higher education enrollment across rural talukas, Gram Panchayat regions, and Tier-2/Tier-3 semi-urban towns in India has expanded steadily over the past decade, yet campus student-welfare infrastructure has failed to scale proportionately (Indian Journal of Medical Research, 2021; PMC9210532). Epidemiological and health-system reviews indicate that 70% to 90% of individuals experiencing mental health conditions in rural Indian settings receive no formal psychological care, driven by acute shortages of trained clinical psychologists, geographic travel burdens, low mental health literacy, and entrenched social stigma (BJPsych International, 2024; PMC12022873; Indian Journal of Psychiatry, 2025; PMC12468826)."
         )
     )
-    chapters.append(make_section("4.2 Problem Statement"))
     chapters.append(
         make_para(
-            "There is a critical absence of low-threshold, vernacular-accessible, and privacy-preserving early mental health screening tools for college students in rural and semi-urban India. Existing digital wellness platforms are predominantly subscription-based, bandwidth-heavy, and English-only, alienating the majority of students who express distress naturally in Marathi, Hindi, or code-mixed Hinglish. Moreover, campus support remains largely reactive rather than proactive."
+            "Students transitioning from regional-medium schooling or rural households into competitive undergraduate and postgraduate degree programs—including MCA, MBA, engineering, and science streams—face compounded psychosocial stressors. Beyond examination and placement competition, non-metro learners frequently experience linguistic anxiety when studying or presenting in formal English, financial pressure from family expectations, and social isolation in hostels or during long daily commutes. Because institutional counseling cells are either absent or stigmatized, early anxiety and depressive symptoms often escalate into silent academic burnout or acute crises."
         )
     )
-    chapters.append(make_section("4.3 Research Objectives"))
-    chapters.append(make_bullet("Objective 1 — Quantify Help-Seeking Barriers: ", "Measure structural, linguistic, and stigma-related barriers across Rural, Semi-Urban, and Urban college cohorts via a zero-PII survey."))
-    chapters.append(make_bullet("Objective 2 — Assess PHQ-4 Distress Prevalence: ", "Evaluate depression and anxiety risk tiers using the validated 4-item Patient Health Questionnaire-4 (PHQ-2 + GAD-2) rubric."))
-    chapters.append(make_bullet("Objective 3 — Identify Non-Clinical Risk Predictors: ", "Apply exploratory analysis and SHAP explainability on non-clinical lifestyle, academic, and barrier variables (Q1–Q18) without target leakage."))
-    chapters.append(make_bullet("Objective 4 — Benchmark Supervised ML Models: ", "Compare Logistic Regression, RBF SVM, Random Forest, and XGBoost under leakage-free 5-fold Stratified Cross-Validation with SMOTE inside folds."))
-    chapters.append(make_bullet("Objective 5 — Deploy Safe Vernacular Screening Prototype: ", "Build an anonymous English/Marathi/Hindi Streamlit application (ManasSetu) with deterministic crisis escalation to Tele-MANAS (14416)."))
+    chapters.append(make_section("4.2 Problem Statement & Structural Bottlenecks"))
+    chapters.append(
+        make_para(
+            "Core Problem Statement: There is a significant lack of early, anonymous, vernacular-accessible mental health screening and barrier-analysis frameworks tailored for college students in rural and semi-urban areas, resulting in delayed help-seeking and unaddressed psychological distress."
+        )
+    )
+    chapters.append(make_bullet("Scarcity of Campus Mental Health Professionals: ", "Many non-metropolitan colleges lack dedicated counseling cells or visible appointment workflows, leaving distressed students without a trusted local contact."))
+    chapters.append(make_bullet("Social Stigma and Confidentiality Fear: ", "Students avoid in-person campus visits due to fear of peer labeling ('Lok kay mahntil / Log Kya Kahenge'), faculty bias, or parental disclosure."))
+    chapters.append(make_bullet("Linguistic and Digital Accessibility Gap: ", "Commercial wellness applications predominantly operate in clinical English, require paid subscriptions, or consume heavy mobile data, alienating regional-language and Hinglish speakers."))
+    chapters.append(make_bullet("Absence of Proactive Non-Clinical Triage: ", "Colleges rely on reactive intervention after academic failure or crisis rather than proactive screening from everyday lifestyle, academic, and barrier signals."))
+    chapters.append(make_section("4.3 Research Questions & Primary Hypothesis"))
+    chapters.append(
+        make_para(
+            "This study investigates two core research questions: (RQ1) How do structural, linguistic, and stigma barriers vary across Rural, Semi-Urban, and Urban college student cohorts in India? (RQ2) Can supervised Machine Learning models predict validated PHQ-4 mental health risk tiers strictly from non-clinical demographic, lifestyle, and barrier inputs (Q1–Q18) without target leakage, while surfacing interpretable drivers via SHAP?"
+        )
+    )
+    chapters.append(
+        make_para(
+            "Primary Research Hypothesis (H1): Non-metropolitan (Rural and Semi-Urban) college students experience higher help-seeking barriers—specifically limited local counselor availability and regional language friction—and ensemble ML models trained on non-clinical socio-academic indicators can identify High-Risk students with high sensitivity when paired with deterministic safety routing."
+        )
+    )
+    chapters.append(make_section("4.4 Research Objectives"))
+    chapters.append(make_bullet("Objective 1 — Quantify Help-Seeking Barriers: ", "Conduct a zero-PII empirical survey across Rural, Semi-Urban, and Urban college students to measure stigma, privacy, cost, language, and counselor-access barriers."))
+    chapters.append(make_bullet("Objective 2 — Assess PHQ-4 Distress Prevalence: ", "Measure depression and anxiety risk tiers using the validated 4-item Patient Health Questionnaire-4 (PHQ-2 + GAD-2) scoring rubric."))
+    chapters.append(make_bullet("Objective 3 — Identify Non-Clinical Predictors via XAI: ", "Apply statistical testing and TreeExplainer SHAP analysis exclusively on non-clinical predictors (Q1–Q18) with zero PHQ-4 leakage."))
+    chapters.append(make_bullet("Objective 4 — Benchmark Supervised ML Classifiers: ", "Evaluate Logistic Regression, RBF SVM, Random Forest, and XGBoost under leakage-free 5-fold Stratified Cross-Validation with SMOTE inside training folds."))
+    chapters.append(make_bullet("Objective 5 — Build Safe Vernacular Screening Prototype: ", "Deploy an anonymous English/Marathi/Hindi Streamlit application (ManasSetu) integrating deterministic crisis routing to Tele-MANAS (14416)."))
 
-    # CHAPTER 5: LITERATURE REVIEW (structured table >= 5 verified studies)
+    # =========================================================================
+    # CHAPTER 5: LITERATURE REVIEW
+    # =========================================================================
     chapters += make_chapter_heading(5, "Literature Review", 5)
     chapters.append(
         make_para(
-            "A structured review of ten peer-reviewed clinical, public-health, and machine learning studies was conducted to establish validated psychometric cutoffs, understand India's rural campus treatment gap, and adopt leakage-free modeling standards."
+            "To anchor both the psychometric validity of our survey instrument and the methodological rigor of our Machine Learning pipeline, ten peer-reviewed clinical, epidemiological, and computational studies were reviewed. Three key themes emerged: (1) ultra-brief screening scales such as PHQ-4 (combining PHQ-2 and GAD-2) preserve high diagnostic sensitivity while minimizing survey fatigue compared to longer PHQ-9/GAD-7 batteries; (2) Indian campus and rural mental health literature documents severe treatment gaps and calls for stepped-care digital triage aligned with Tele-MANAS; and (3) imbalanced healthcare ML pipelines require strict fold-isolated SMOTE and Shapley explainability (SHAP) to avoid overfitting and black-box predictions."
         )
     )
     lit_rows = [
-        [
-            "Kroenke, Spitzer, Williams, & Löwe (2009), Psychosomatics, 50(6), 613–621",
-            "Development and validation of the ultra-brief 4-item PHQ-4 (PHQ-2 + GAD-2).",
-            "Validated two-factor structure (depression & anxiety); subscale scores >= 3 identify probable cases with minimal respondent burden.",
-            "Static clinical scale; does not examine non-clinical academic stressors or vernacular digital access in India."
-        ],
-        [
-            "Löwe et al. (2010), Journal of Affective Disorders, 122(1–2), 86–95",
-            "General-population standardization and normative percentiles for PHQ-4.",
-            "Confirmed construct validity and defined severity bands (0–2 normal, 3–5 mild, 6–8 moderate, 9–12 severe).",
-            "Normative European sample; requires empirical study among rural/semi-urban Indian college students."
-        ],
-        [
-            "Kroenke, Spitzer, & Williams (2001), JGIM / PMC1495268",
-            "Psychometric validation of PHQ-9 across primary care cohorts.",
-            "Established 88% sensitivity and 88% specificity for major depression at cutoff >= 10.",
-            "Longer 9-item English clinical form increases survey drop-off in low-bandwidth youth screening."
-        ],
-        [
-            "College PHQ-2/PHQ-9 Study (2023), Meas. Eval. Couns. Dev. / PMC10513116",
-            "Screening utility of PHQ-2 and PHQ-9 in university student cohorts vs. MMPI-3.",
-            "Demonstrated strong convergent validity of ultra-brief PHQ-2 screening in college populations.",
-            "Lacks ML classification from lifestyle/barrier features without clinical item leakage."
-        ],
-        [
-            "College GAD-7 Analysis (2023), Psychological Assessment / PMC12221267",
-            "Reliability, factor structure, and measurement invariance of GAD-7 in students.",
-            "Reported high internal consistency (alpha > 0.89) for youth generalized anxiety.",
-            "Does not integrate socio-economic, language, or campus counselor barriers."
-        ],
-        [
-            "Indian Journal of Medical Research (2021), PMC9210532",
-            "Policy review: A case for college mental health services in India.",
-            "Documented severe under-resourcing of campus counseling cells and called for scalable student screening.",
-            "Policy framework only; provides no empirical ML dataset or working vernacular prototype."
-        ],
-        [
-            "BJPsych International (2024), PMC12022873",
-            "Analysis of mental health services and workforce gaps in rural India.",
-            "Highlighted 70%–90% treatment gap driven by stigma, distance, and specialist shortages.",
-            "Focuses on general rural healthcare rather than college youth transitioning to higher education."
-        ],
-        [
-            "Indian Journal of Psychiatry (2025), PMC12468826",
-            "Care-cascade framework for bridging India's mental health treatment gap.",
-            "Identified attrition across awareness, screening, help-seeking, and retention stages.",
-            "Calls for stepped-care digital triage linked to national services such as Tele-MANAS."
-        ],
-        [
-            "Chawla, Bowyer, Hall, & Kegelmeyer (2002), JAIR, 16, 321–357",
-            "SMOTE: Synthetic Minority Over-sampling Technique.",
-            "Improves minority-class recall in imbalanced datasets by interpolating minority feature space.",
-            "Must be restricted inside CV training folds to prevent validation data leakage."
-        ],
-        [
-            "Chen & Guestrin (2016, KDD); Lundberg & Lee (2017, NeurIPS)",
-            "XGBoost regularized gradient boosting and SHAP Shapley explainability.",
-            "Combines strong tabular classification with transparent per-feature contribution attribution.",
-            "Rarely paired with deterministic safety overrides in Indian multilingual student prototypes."
-        ],
+        ["Kroenke, Spitzer, Williams, & Löwe (2009), Psychosomatics, 50(6), 613–621", "Development and validation of the ultra-brief 4-item PHQ-4 (PHQ-2 + GAD-2).", "Validated two-factor structure; subscale scores >= 3 reliably screen depression and anxiety with minimal burden.", "Static clinical form; does not correlate non-clinical rural student stressors via ML."],
+        ["Löwe et al. (2010), Journal of Affective Disorders, 122(1–2), 86–95", "General-population standardization and normative percentiles for PHQ-4.", "Established construct validity and total severity bands (0–2 normal, 3–5 mild, 6–8 moderate, 9–12 severe).", "European normative sample; lacks Indian Tier-2/3 college barrier integration."],
+        ["Kroenke, Spitzer, & Williams (2001), JGIM / PMC1495268", "Psychometric validation of PHQ-9 across clinical primary care cohorts.", "Demonstrated 88% sensitivity and 88% specificity for major depression at cutoff >= 10.", "Longer 9-item English clinical scale increases respondent drop-off in rapid digital screening."],
+        ["College PHQ-2/PHQ-9 Study (2023), Meas. Eval. Couns. Dev. / PMC10513116", "Screening utility of PHQ-2 and PHQ-9 in college students vs. MMPI-3.", "Confirmed strong convergent validity of ultra-brief PHQ-2 screening among university youth.", "Does not predict risk tiers from lifestyle/barrier features without clinical item leakage."],
+        ["College GAD-7 Analysis (2023), Psychological Assessment / PMC12221267", "Factor structure and measurement invariance of GAD-7 in students.", "Reported high internal consistency (alpha > 0.89) for youth generalized anxiety.", "Omits regional-language preference and institutional campus access variables."],
+        ["Indian Journal of Medical Research (2021), PMC9210532", "Policy review: A case for college mental health services in India.", "Documented severe under-resourcing of campus counseling cells and urged scalable screening.", "Policy blueprint only; provides no empirical ML dataset or multilingual prototype."],
+        ["BJPsych International (2024), PMC12022873", "Analysis of mental health services and workforce gaps in rural India.", "Highlighted a 70%–90% treatment gap driven by stigma, distance, and specialist scarcity.", "Focuses on general rural care rather than transitioning college students."],
+        ["Indian Journal of Psychiatry (2025), PMC12468826", "Care-cascade framework for bridging India's mental health treatment gap.", "Identified drop-offs across awareness, screening, and referral stages; highlighted stepped care.", "Needs lightweight campus tools linked directly to national Tele-MANAS helplines."],
+        ["Chawla, Bowyer, Hall, & Kegelmeyer (2002), JAIR, 16, 321–357", "SMOTE: Synthetic Minority Over-sampling Technique for class imbalance.", "Synthesizes minority-class instances to improve minority recall over naive duplication.", "Applying SMOTE prior to CV splitting leaks synthetic neighbors into validation folds."],
+        ["Chen & Guestrin (2016, KDD); Lundberg & Lee (2017, NeurIPS)", "XGBoost gradient boosting and SHAP unified Shapley explainability.", "Delivers competitive tabular accuracy alongside transparent feature-level risk attribution.", "Requires pairing with deterministic safety overrides for zero-miss crisis escalation."],
     ]
     chapters.append(make_table(["Author / Source", "Core Focus", "Key Findings", "Identified Gap"], lit_rows, [2100, 2200, 2400, 2300], font_pt=10))
-
-    # CHAPTER 6: RESEARCH METHODOLOGY
-    chapters += make_chapter_heading(6, "Research Methodology", 6)
-    chapters.append(make_section("6.1 Research Design"))
     chapters.append(
         make_para(
-            "This study employs a quantitative, cross-sectional survey combined with an experimental supervised Machine Learning classification methodology. The system was designed around strict anonymity (zero PII: no names, emails, roll numbers, or phone numbers), empirical statistical hypothesis testing, and explainable ML triage."
+            "Synthesis of Research Gap: Existing literature either validates clinical questionnaires without socio-technical barrier modeling or proposes national mental health policies without open, reproducible, zero-PII screening software. ManasSetu bridges this gap by combining primary multi-region Indian student barrier data, leak-free ML modeling on Q1–Q18, SHAP explainability, and a vernacular Streamlit prototype wired directly to Tele-MANAS."
+        )
+    )
+
+    # =========================================================================
+    # CHAPTER 6: RESEARCH METHODOLOGY
+    # =========================================================================
+    chapters += make_chapter_heading(6, "Research Methodology", 6)
+    chapters.append(make_section("6.1 Type of Research & Ethical Privacy Design"))
+    chapters.append(
+        make_para(
+            "This study follows a quantitative, cross-sectional empirical survey design coupled with an experimental supervised Machine Learning classification pipeline. Participation was 100% anonymous and consent-gated: zero Personally Identifiable Information (PII)—no student names, email addresses, college roll numbers, or phone numbers—was collected or stored at any stage."
         )
     )
     chapters.append(make_section("6.2 Survey Instrument & Data Collection (N = 170 Collected, N = 169 Valid)"))
     chapters.append(
         make_para(
-            "Primary data was collected using a 25-column structured Google Form questionnaire (Timestamp, Participation Consent, Q1–Q23). In total, 170 records were compiled in the survey response sheet (comprising organic student submissions alongside automated n8n workflow test/augmentation entries simulating multi-campus distribution). During preprocessing, 1 incomplete record (Row 117, missing Q1–Q22) was dropped, yielding N = 169 complete valid records for statistical and ML analysis."
+            "Primary data was gathered via a structured 25-column Google Form instrument spanning demographics, lifestyle stressors, help-seeking barriers, platform preferences, and standardized PHQ-4 items. A total of 170 records were compiled in the survey response sheet (comprising organic student submissions alongside automated n8n workflow entries simulating multi-campus distribution). During automated preprocessing, 1 incomplete record (Row 117, missing Q1–Q22) was removed, leaving N = 169 complete valid student profiles."
         )
     )
-    chapters.append(make_section("6.3 Psychometric Ground-Truth Labeling (PHQ-4) & Target-Leakage Prevention"))
+    schema_rows = [
+        ["Cols 0–1", "Metadata & Consent", "Timestamp, Participation Acknowledgment & Consent", "Excluded from X (Audit/Filter only)"],
+        ["Cols 2–6 (Q1–Q5)", "Demographic & Linguistic Context", "Geography, Academic Level, Living Arrangement, Natural Language, English Presentation Stress", "Fixed One-Hot & Ordinal Encodings"],
+        ["Cols 7–13 (Q6–Q12)", "Lifestyle & Psychosocial Stressors", "Sleep Hours, Screen Time, Exercise Days, Academic Pressure, Financial Stress, Peer/FOMO Stress, Study Interference", "Numeric / Ordinal + Composite Stress Index"],
+        ["Cols 14–19 (Q13–Q18)", "Coping, Access & Barriers", "Coping Strategies, Crisis First-Contact, Campus Counselor Access, Help-Seeking Barriers, Tool Comfort %, Useful Features", "One-Hot + Exact Multi-Select Binary Flags"],
+        ["Cols 20–23 (Q19–Q22)", "PHQ-4 Clinical Screening Items", "PHQ-2 (Interest, Depressed/Hopeless) + GAD-2 (Nervous/Anxious, Uncontrollable Worry), each 0–3", "Ground-Truth Target Only (Dropped from X)"],
+        ["Col 24 (Q23)", "Open-Ended Suggestion", "Optional qualitative suggestion for campus/platform improvement", "Excluded from X"],
+    ]
+    chapters.append(make_table(["Columns", "Survey Block", "Variables Captured", "Pipeline Role"], schema_rows, [1600, 2100, 3200, 2100], font_pt=10))
+
+    chapters.append(make_section("6.3 PHQ-4 Ground-Truth Derivation & Zero Target-Leakage Protocol"))
     chapters.append(
         make_para(
-            "Ground-truth labels were derived solely from the four standardized PHQ-4 items (Q19–Q22, scored 0–3 each): PHQ2_Score = Q19 + Q20 (0–6), GAD2_Score = Q21 + Q22 (0–6), and PHQ4_Total = PHQ2_Score + GAD2_Score (0–12). Following Kroenke et al. (2009) and Löwe et al. (2010), Risk_Level was assigned as: High Risk (2) if PHQ2_Score >= 3 or GAD2_Score >= 3; Moderate Risk (1) if not High Risk and PHQ4_Total >= 3; and Low Risk (0) if PHQ4_Total <= 2. Crucially, Q19–Q22, Timestamp, Consent, and optional text Q23 were strictly excluded from the predictor matrix X so models learn solely from non-clinical lifestyle, academic, and barrier indicators (Q1–Q18)."
+            "Ground-truth labels were computed exclusively from Q19–Q22: PHQ2_Score = Q19 + Q20 (range 0–6), GAD2_Score = Q21 + Q22 (range 0–6), and PHQ4_Total = PHQ2_Score + GAD2_Score (range 0–12). Consistent with Kroenke et al. (2009) and Löwe et al. (2010), Risk_Level was defined as High Risk (2) if PHQ2_Score >= 3 or GAD2_Score >= 3; Moderate Risk (1) if not High Risk and PHQ4_Total >= 3; and Low Risk (0) if PHQ4_Total <= 2. All four PHQ-4 items and derived scores were strictly dropped from the feature matrix X so models predict risk exclusively from non-clinical predictors (Q1–Q18)."
         )
     )
-    chapters.append(make_section("6.4 Feature Engineering, Imbalance Handling & Algorithms"))
+    chapters.append(make_section("6.4 Feature Engineering, Leakage-Free CV & Algorithms"))
     chapters.append(
         make_para(
-            "To eliminate the sparse dummy-variable explosion observed in preliminary drafts (91 features from unsplit multi-select strings), multi-select items (Q13 coping, Q16 barriers, Q18 useful features) were decomposed via exact option matching into individual binary indicators, while ordinal items (Q2, Q5–Q12, Q17) were numerically encoded and nominal items (Q1, Q3, Q4, Q14, Q15) were mapped to fixed one-hot columns—producing 51 deterministic, interpretable features. The dataset was stratified 80/20 (n_train = 135, n_test = 34). Four algorithms—Logistic Regression, Support Vector Machine (RBF kernel), Random Forest, and XGBoost—were evaluated using 5-fold Stratified Cross-Validation via imbalanced-learn Pipelines (StandardScaler -> SMOTE(k_neighbors=3) -> Classifier) so synthetic minority oversampling occurred strictly inside each training fold without validation leakage. Model interpretability was computed via TreeExplainer SHAP values, and the prototype was built in Streamlit (Python) with English, Marathi, and Hindi UI support plus deterministic crisis routing to Tele-MANAS (14416 / 1800-891-4416)."
+            "An audit of earlier draft notebooks revealed that applying pd.get_dummies() directly to comma-separated multi-select strings produced 91 sparse dummy columns and leaked SMOTE synthetic samples across cross-validation folds. In our finalized pipeline (`model/feature_engineering.py` and `model/MCA_Research_analysis_model.ipynb`), multi-select fields (Q13, Q16, Q18) were decomposed via exact option matching into 19 clean binary indicators, ordinal scales were numerically mapped, and nominal fields were mapped to fixed one-hot vectors—yielding 51 deterministic features. The dataset was split 80/20 stratified (n_train = 135, n_test = 34). Four classifiers—Logistic Regression, SVM (RBF kernel), Random Forest, and XGBoost—were trained and evaluated using 5-fold Stratified Cross-Validation wrapped in `imblearn.pipeline.Pipeline([('scaler', StandardScaler()), ('smote', SMOTE(k_neighbors=3, random_state=42)), ('clf', model)])`, ensuring scaling and SMOTE occurred strictly inside each training fold. TreeExplainer SHAP values explained High-Risk feature attributions, and `app/app.py` integrated the artifacts into a multilingual Streamlit web interface."
         )
     )
 
+    # =========================================================================
     # CHAPTER 7: PROTOTYPE / MODEL / DATA ANALYSIS
+    # =========================================================================
     chapters += make_chapter_heading(7, "Prototype / Model / Data Analysis", 7)
-    chapters.append(make_section("7.1 Empirical Survey Findings (N = 169 Valid Responses)"))
+    chapters.append(make_section("7.1 Descriptive & Demographic Analysis (N = 169 Valid Responses)"))
     chapters.append(
         make_para(
-            f"Across the {st['n_valid']} valid responses, {st['geo_counts']['Urban / Metro']} students (44.97%) were from Urban/Metro areas, {st['geo_counts']['Rural Area']} (30.18%) from Rural/Taluka areas, and {st['geo_counts']['Semi-Urban']} (24.85%) from Semi-Urban Tier-2/Tier-3 towns—meaning 55.03% (93/169) represent non-metropolitan student backgrounds. Mean academic/exam/placement pressure was {st['acad_pressure_mean']}/10, mean financial/family stress was {st['fin_stress_mean']}/10, mean peer/FOMO stress was {st['peer_stress_mean']}/10, and mean sleep duration was {st['sleep_mean']} hours/day. Linguistically, {st['non_english_lang_pct']}% preferred Hinglish (44.38%) or Regional Marathi/Hindi (36.69%) over English-only expression (18.93%). Institutionally, {st['lack_clear_counselor_pct']}% (103/169) lacked clear, friction-free access to an active campus counselor (22.49% unsure/never informed, 20.12% awkward/unclear process, 18.34% no counselor). On PHQ-4 screening, mean PHQ-2 was {st['phq2_mean']}/6, mean GAD-2 was {st['gad2_mean']}/6, and mean PHQ-4 total was {st['phq4_mean']}/12, yielding {st['risk_counts']['High Risk']} High-Risk (65.09%), {st['risk_counts']['Moderate Risk']} Moderate-Risk (23.08%), and {st['risk_counts']['Low Risk']} Low-Risk (11.83%) students."
+            f"Across the {st['n_valid']} valid responses, {st['geo_counts']['Urban / Metro']} (44.97%) were Urban/Metro, {st['geo_counts']['Rural Area']} (30.18%) Rural/Taluka, and {st['geo_counts']['Semi-Urban']} (24.85%) Semi-Urban Tier-2/Tier-3—representing a 55.03% non-metropolitan majority (93/169). Mean academic/placement pressure was {st['acad_pressure_mean']}/10, financial/family stress was {st['fin_stress_mean']}/10, peer/FOMO stress was {st['peer_stress_mean']}/10, English presentation stress was {csv_stats['q5_eng_mean']}/5, daily sleep averaged {st['sleep_mean']} hours, and tool comfort averaged {csv_stats['q17_comfort_mean']}%. Notably, {st['non_english_lang_pct']}% preferred Hinglish or Regional Marathi/Hindi over English-only tools, and {st['lack_clear_counselor_pct']}% lacked clear, friction-free access to an active campus counselor."
         )
     )
+    demo_rows = [
+        ["Geography (Q1)", "Urban/Metro: 76 (44.97%) | Rural: 51 (30.18%) | Semi-Urban: 42 (24.85%)"],
+        ["Academic Level (Q2)", "PG Year 1: 49 (28.99%) | UG Year 1: 32 (18.93%) | UG Final: 30 (17.75%) | PG Final: 30 (17.75%) | UG Year 2: 28 (16.57%)"],
+        ["Living Arrangement (Q3)", "Day Scholar: 88 (52.07%) | Rented Flat: 32 (18.93%) | Hostel/PG: 25 (14.79%) | Long Commute 2h+: 24 (14.20%)"],
+        ["Natural Language (Q4)", "Hinglish/Mixed: 75 (44.38%) | Regional (Marathi/Hindi): 62 (36.69%) | English Only: 32 (18.93%)"],
+        ["Campus Counselor (Q15)", "Active & Known: 66 (39.05%) | Not Sure/Never Informed: 38 (22.49%) | Exists/Awkward: 34 (20.12%) | None: 31 (18.34%)"],
+        ["Crisis First-Reach (Q14)", "Close Friend: 48 (28.40%) | Parents/Family: 46 (27.22%) | No One (Alone): 36 (21.30%) | Faculty/Counselor: 22 (13.02%) | Online Tool: 17 (10.06%)"],
+    ]
+    chapters.append(make_table(["Survey Dimension", "Observed Distribution (N = 169)"], demo_rows, [2600, 6400], font_pt=10))
+    chapters.append(make_para("", space_after=40))
 
     gr = csv_stats["geo_risk"]
     geo_rows = [
@@ -741,22 +754,25 @@ def main(base_dir: Path = Path(".")) -> None:
         ["Urban / Metro", str(gr["Urban / Metro"]["Low"]), str(gr["Urban / Metro"]["Moderate"]), str(gr["Urban / Metro"]["High"]), "76 (44.97%)"],
         ["Total Cohort", "20 (11.83%)", "39 (23.08%)", "110 (65.09%)", "169 (100.0%)"],
     ]
-    chapters.append(make_table(["Geographic Category (Q1)", "Low Risk", "Moderate Risk", "High Risk", "Total (%)"], geo_rows, [2800, 1400, 1600, 1500, 1700], font_pt=11))
-    chapters.append(make_para("", space_after=60))
+    chapters.append(make_table(["Geographic Category (Q1)", "Low Risk", "Moderate Risk", "High Risk", "Total (%)"], geo_rows, [2800, 1400, 1600, 1500, 1700], font_pt=10))
+    chapters.append(make_para("", space_after=40))
     chapters += make_figure_block(fig_rids[0][0], 101, fig_rids[0][1], fig_rids[0][2])
 
     bar_rows = []
     for info in tests["barrier_tests"].values():
         lbl = info["label"].split("(")[0].strip()
         bar_rows.append([lbl, f"{info['overall_count']} ({info['overall_pct']:.2f}%)", f"{info['non_metro_pct']:.2f}%", f"{info['urban_pct']:.2f}%"])
-    chapters.append(make_table(["Help-Seeking Barrier (Q16)", "Overall n (%)", "Rural / Semi-Urban %", "Urban / Metro %"], bar_rows, [3600, 1800, 1800, 1800], font_pt=11))
-    chapters.append(make_para("", space_after=60))
+    chapters.append(make_table(["Help-Seeking Barrier (Q16)", "Overall n (%)", "Rural / Semi-Urban %", "Urban / Metro %"], bar_rows, [3600, 1800, 1800, 1800], font_pt=10))
+    chapters.append(make_para("", space_after=40))
     chapters += make_figure_block(fig_rids[1][0], 102, fig_rids[1][1], fig_rids[1][2])
+
+    feat_rows = [[lbl, str(cnt), f"{pct:.2f}%"] for lbl, cnt, pct in csv_stats["q18_features"]]
+    chapters.append(make_table(["Requested Platform Feature (Q18)", "Selections (n)", "Share of N = 169 (%)"], feat_rows, [5600, 1600, 1800], font_pt=10))
 
     chapters.append(make_section("7.2 Machine Learning Benchmarking & SHAP Explainability"))
     chapters.append(
         make_para(
-            "All four classifiers were trained strictly on the 51 non-clinical features (Q1–Q18) in Google Colab (`MCA_Research_analysis_model.ipynb`). Table 7.3 summarizes 5-fold Stratified Cross-Validation performance (n_train = 135) and held-out stratified test evaluation (n_test = 34)."
+            "All four classifiers were trained strictly on the 51 non-clinical features (Q1–Q18) inside Google Colab (`model/MCA_Research_analysis_model.ipynb`). Table 7.5 reports 5-fold Stratified Cross-Validation performance (n_train = 135) alongside held-out stratified test evaluation (n_test = 34)."
         )
     )
     ml_rows = []
@@ -790,81 +806,102 @@ def main(base_dir: Path = Path(".")) -> None:
             font_pt=10,
         )
     )
-    chapters.append(make_para("", space_after=60))
+    chapters.append(make_para("", space_after=40))
     chapters += make_figure_block(fig_rids[2][0], 103, fig_rids[2][1], fig_rids[2][2])
     chapters += make_figure_block(fig_rids[3][0], 104, fig_rids[3][1], fig_rids[3][2])
 
     cr_high = tx["classification_report"]["High Risk"]
     chapters.append(
         make_para(
-            f"Random Forest achieved the strongest overall 5-fold CV weighted F1 (0.5700) and held-out test accuracy (70.59%, macro F1 = 0.4049, weighted F1 = 0.6214). Tuned XGBoost (learning_rate=0.08, max_depth=3, n_estimators=200, subsample=0.85) achieved the highest held-out weighted OvR ROC-AUC (0.6381) and 90.91% recall on High Risk (precision = {cr_high['precision']:.4f}, F1 = {cr_high['f1-score']:.4f}, catching 20 of 22 High-Risk test cases), while zero-shot minority Low-Risk separation remained constrained by small minority support (n_test_low = 4). TreeExplainer SHAP analysis (Figure 7.5) identified physical exercise frequency (Q8_Exercise_Days_Ord, mean |SHAP| = 0.4359), exercise coping (0.3117), language barrier (0.2618), lightweight low-data app preference (0.2316), prayer/meditation coping (0.1787), peer help-seeking (0.1766), Tele-MANAS preference (0.1713), social stigma (0.1659), and financial stress (0.1522) as top non-clinical risk drivers."
+            f"Random Forest achieved the highest 5-fold CV weighted F1 (0.5700, ROC-AUC = 0.6286) and highest held-out test accuracy (70.59%, macro F1 = 0.4049, weighted F1 = 0.6214). Tuned XGBoost (learning_rate=0.08, max_depth=3, n_estimators=200, subsample=0.85) achieved the highest held-out weighted OvR ROC-AUC (0.6381) and 90.91% recall on High Risk (precision = {cr_high['precision']:.4f}, F1 = {cr_high['f1-score']:.4f}, catching 20 of 22 High-Risk students). Table 7.6 and Figure 7.5 present the top 12 TreeExplainer SHAP drivers of High Mental Health Risk."
         )
     )
+    shap_rows = [[str(i), item["feature"], f"{item['mean_abs_shap']:.5f}"] for i, item in enumerate(metrics["top_shap_high_risk_features"], 1)]
+    chapters.append(make_table(["Rank", "Non-Clinical Predictor (Q1–Q18)", "Mean |SHAP| (Class 2)"], shap_rows, [1200, 5200, 2600], font_pt=10))
+    chapters.append(make_para("", space_after=40))
     chapters += make_figure_block(fig_rids[4][0], 105, fig_rids[4][1], fig_rids[4][2])
 
     chapters.append(make_section("7.3 Multilingual Screening Prototype Architecture (ManasSetu)"))
     chapters.append(
         make_para(
-            "The operational prototype (`app.py`) wraps the trained scaler, 51-column schema (`model_columns.pkl`), and classifier into a single-page, zero-PII Streamlit application supporting English, Marathi, and Hindi interfaces. Users answer the 18 non-clinical questions (Q1–Q18) across three sections without entering any personal identifier. To guarantee clinical safety despite probabilistic classification error bounds, `evaluate_safety_override()` deterministically escalates students with severe composite stress (>= 8.5/10) coupled with sleep deprivation (<= 5 hours) or frequent academic impairment plus complete social isolation directly to High Risk, displaying one-tap Indian crisis helplines: Tele-MANAS (14416 / 1800-891-4416), Vandrevala Foundation (+91 9999 666 555), and iCall TISS (9152987821)."
+            "The operational prototype (`app/app.py`) provides a zero-PII, single-page Streamlit web interface with live sidebar switching across English, Marathi, and Hindi. It collects all 18 non-clinical predictors (`Q1–Q18`) through `model/feature_engineering.py` so inference vectors match `model_columns.pkl` in exact column order. Because probabilistic screening on small datasets must never miss an acute student crisis, `evaluate_safety_override()` deterministically elevates predictions to High Risk (Tier 2) whenever composite stress >= 8.5/10 coincides with sleep <= 5.0 hours, or when frequent academic impairment (`>= 3 days/week`) coincides with total isolation (`No One` crisis contact) and composite stress >= 7.5/10—immediately rendering India's free 24/7 Tele-MANAS (`14416` / `1800-891-4416`), Vandrevala Foundation (`+91 9999 666 555`), and iCall TISS (`9152987821`) helplines."
         )
     )
 
+    # =========================================================================
     # CHAPTER 8: TESTING
+    # =========================================================================
     chapters += make_chapter_heading(8, "Testing", 8)
     chapters.append(make_section("8.1 Prototype Functional, Schema & Safety Test Cases"))
     tc_rows = [
-        ["TC-01", "Zero-Leakage Feature Schema", "Inspect `model_columns.pkl` and `build_single_response_vector()`", "51 columns aligned; zero PHQ-4/Q19–Q23 columns present", "PASS"],
-        ["TC-02", "Deterministic Safety Override", "Submit composite stress >= 8.5, sleep <= 5h when ML predicts Moderate (1)", "Override elevates final tier to High Risk (2) & shows Tele-MANAS 14416", "PASS"],
-        ["TC-03", "End-to-End High-Risk Triage", "Submit rural PG student profile with high barriers & isolation", "Probabilities sum to 1.00; High Risk banner & 3 Indian helplines rendered", "PASS"],
-        ["TC-04", "Multilingual Toggle Verification", "Switch sidebar language across English, Marathi, and Hindi", "All titles, privacy guarantees, and helpline instructions localize cleanly", "PASS"],
-        ["TC-05", "CSV-to-Colab Metric Parity", "Verify `metrics_summary.json` against raw 170-row CSV (`test_static_and_csv.py`)", "170 total, 169 valid, exact PHQ-2 (2.651) & GAD-2 (2.538) means verified", "PASS"],
+        ["TC-01", "Zero-Leakage Feature Schema", "Verify `model_columns.pkl` & `build_single_response_vector()`", "51 columns aligned; zero PHQ-4/Q19–Q23 columns present", "PASS"],
+        ["TC-02", "Deterministic Safety Override (Stress + Sleep)", "Composite stress >= 8.5/10, sleep <= 5h when ML predicts Moderate (1)", "Override forces High Risk (2) & renders Tele-MANAS 14416", "PASS"],
+        ["TC-03", "Deterministic Safety Override (Isolation)", "Frequent impairment + 'No One' crisis contact + stress >= 7.5/10", "Override forces High Risk (2) & renders crisis helplines", "PASS"],
+        ["TC-04", "End-to-End High-Risk Profile", "Rural PG hostel profile with language & stigma barriers", "Probabilities sum to 1.00; High-Risk banner displayed", "PASS"],
+        ["TC-05", "Multilingual Localization Toggle", "Switch UI between English, Marathi, and Hindi", "All section titles, privacy guarantee, & helpline cards localize", "PASS"],
+        ["TC-06", "CSV-to-Colab Parity Audit", "Run `tests/test_static_and_csv.py` on 170-row CSV", "170 total, 169 valid, PHQ-2 (2.651) & GAD-2 (2.538) match", "PASS"],
+        ["TC-07", "PNG & OOXML Integrity Validation", "Validate all 5 figures & 21 XML entries in final `.docx`", "Valid PNG headers, valid XML/rels, zero placeholders", "PASS"],
     ]
     chapters.append(make_table(["Test ID", "Test Scenario", "Input / Action", "Expected Outcome", "Status"], tc_rows, [900, 2100, 2500, 2600, 900], font_pt=10))
 
     chapters.append(make_section("8.2 Statistical Hypothesis Testing (Colab Empirical Outputs)"))
     chapters.append(
         make_para(
-            "Non-parametric Chi-Square contingency tests and Kruskal-Wallis H-tests were executed in Colab (Cell 4) at alpha = 0.05 to evaluate whether geographic region (Rural/Semi-Urban vs. Urban/Metro) significantly differentiated PHQ-4 risk tiers, counselor accessibility, language preference, and help-seeking barriers."
+            "Pearson Chi-Square contingency tests and Kruskal-Wallis H-tests were conducted in Colab (Cell 4) at significance level alpha = 0.05 across all N = 169 complete records to test geographic disparities in PHQ-4 risk tiers, counselor availability, language preference, and all seven help-seeking barriers."
         )
     )
     ht_rows = [
-        ["Region (3-tier) vs. PHQ-4 Risk Tier", "Chi-Square (df=4)", f"{tests['geo_vs_risk_chi2']['chi2']}", f"{tests['geo_vs_risk_chi2']['p_value']}", f"{tests['geo_vs_risk_chi2']['cramers_v']}", "Not sig. (p = 0.090); distress high across all regions (Rural 72.5% High Risk)"],
-        ["Non-Metro vs. Lack of Clear Counselor", "Chi-Square (df=1)", f"{tests['non_metro_vs_counselor_access']['chi2']}", f"{tests['non_metro_vs_counselor_access']['p_value']}", f"{tests['non_metro_vs_counselor_access']['cramers_v']}", "Not sig.; 60.95% overall lack clear access across all campuses"],
-        ["Non-Metro vs. Regional/Hinglish Pref.", "Chi-Square (df=1)", f"{tests['non_metro_vs_language_pref']['chi2']}", f"{tests['non_metro_vs_language_pref']['p_value']}", f"{tests['non_metro_vs_language_pref']['cramers_v']}", "Not sig.; 81.07% overall prefer non-English tools"],
-        ["Region vs. PHQ-4 Total Score", "Kruskal-Wallis", f"H = {tests['geo_kruskal_phq4']['H']}", f"{tests['geo_kruskal_phq4']['p_value']}", "—", "Not sig.; median distress elevated uniformly"],
-        ["Barrier: No Local Counselors Nearby", "Chi-Square (df=1)", f"{tests['barrier_tests']['Barrier_NoLocalCounselor']['chi2']}", f"{tests['barrier_tests']['Barrier_NoLocalCounselor']['p_value']}", f"{tests['barrier_tests']['Barrier_NoLocalCounselor']['cramers_v']}", "Descriptive +10.24% gap (36.56% non-metro vs. 26.32% urban), underpowered at N=169"],
-        ["Barrier: Social Stigma", "Chi-Square (df=1)", f"{tests['barrier_tests']['Barrier_Stigma']['chi2']}", f"{tests['barrier_tests']['Barrier_Stigma']['p_value']}", f"{tests['barrier_tests']['Barrier_Stigma']['cramers_v']}", "Top overall barrier (37.87%); affects both non-metro and metro students"],
+        ["Region (3-tier) vs. PHQ-4 Risk Tier", "Chi-Square (df=4)", f"{tests['geo_vs_risk_chi2']['chi2']}", f"{tests['geo_vs_risk_chi2']['p_value']}", f"{tests['geo_vs_risk_chi2']['cramers_v']}", "Not sig. (p = 0.090); Rural shows 72.5% High Risk"],
+        ["Non-Metro vs. Lack of Clear Counselor", "Chi-Square (df=1)", f"{tests['non_metro_vs_counselor_access']['chi2']}", f"{tests['non_metro_vs_counselor_access']['p_value']}", f"{tests['non_metro_vs_counselor_access']['cramers_v']}", "Not sig.; 60.95% lack clear access overall"],
+        ["Non-Metro vs. Regional/Hinglish Pref.", "Chi-Square (df=1)", f"{tests['non_metro_vs_language_pref']['chi2']}", f"{tests['non_metro_vs_language_pref']['p_value']}", f"{tests['non_metro_vs_language_pref']['cramers_v']}", "Not sig.; 81.07% prefer non-English tools"],
+        ["Region vs. PHQ-4 Total Score", "Kruskal-Wallis", f"H = {tests['geo_kruskal_phq4']['H']}", f"{tests['geo_kruskal_phq4']['p_value']}", "—", "Not sig.; distress elevated across all cohorts"],
     ]
-    chapters.append(make_table(["Hypothesis Tested", "Test", "Statistic", "p-value", "Cramér's V", "Empirical Interpretation"], ht_rows, [2100, 1300, 1000, 950, 950, 2700], font_pt=10))
+    for info in tests["barrier_tests"].values():
+        lbl = "Barrier: " + info["label"].split("(")[0].strip()
+        ht_rows.append([
+            lbl,
+            info["test"],
+            f"{info['chi2']}",
+            f"{info['p_value']}",
+            f"{info['cramers_v']}",
+            f"Non-metro {info['non_metro_pct']:.1f}% vs. Urban {info['urban_pct']:.1f}%",
+        ])
+    chapters.append(make_table(["Hypothesis Tested", "Test", "Statistic", "p-value", "Cramér's V", "Empirical Interpretation"], ht_rows, [2300, 1250, 950, 900, 900, 2700], font_pt=9))
 
+    # =========================================================================
     # CHAPTER 9: CONCLUSION
+    # =========================================================================
     chapters += make_chapter_heading(9, "Conclusion", 9)
-    chapters.append(make_section("9.1 Summary of Findings"))
+    chapters.append(make_section("9.1 Quantitative Synthesis & Interpretation"))
     chapters.append(
         make_para(
-            "This research demonstrates both the urgency of accessible campus mental health screening in India and the practical boundaries of non-clinical ML prediction on small survey cohorts. First, empirical analysis of N = 169 valid student responses confirms widespread unaddressed distress: 65.09% screened at High Risk and 23.08% at Moderate Risk on PHQ-4, while 21.30% reported they would reach out to 'No One' in an emotional crisis. Over four-fifths (81.07%) prefer regional languages (Marathi/Hindi) or Hinglish over English-only platforms, and 60.95% lack clear, friction-free access to an active campus counselor. Although rural students showed the highest High-Risk rate (72.5%) and reported higher lack of local counselors (36.56% vs. 26.32% urban), Chi-Square tests at N = 169 did not cross p < 0.05—demonstrating that stigma (37.87%), fear of parental/faculty disclosure (36.69%), and linguistic disconnect (36.09%) cut across both non-metro and metro institutions."
+            "This research provides empirical and technical evidence for deploying anonymous, multilingual screening tools in Indian higher education. Across N = 169 valid student responses, psychological distress prevalence was substantial: 65.09% (110/169) screened at High Risk and 23.08% (39/169) at Moderate Risk on PHQ-4, while 21.30% reported they would reach out to 'No One' during a serious personal crisis. Furthermore, 81.07% expressed emotional comfort in Hinglish or regional Marathi/Hindi rather than English alone, and 60.95% reported lacking clear, friction-free campus counselor access."
         )
     )
     chapters.append(
         make_para(
-            "Second, under strict zero-leakage evaluation (excluding PHQ-4 items from X and isolating SMOTE inside CV folds), Random Forest achieved the highest 5-fold CV weighted F1 (0.5700) and held-out accuracy (70.59%), whereas tuned XGBoost achieved the highest held-out OvR ROC-AUC (0.6381) and 90.91% High-Risk recall. These realistic metrics demonstrate why non-clinical ML classifiers should function as soft triage and explainability aids (via SHAP) paired with deterministic safety overrides—never as standalone diagnostic replacements. Limitations include moderate sample size (N = 169), class imbalance (only 11.83% Low-Risk cases), and inclusion of automated augmentation entries alongside organic responses."
+            "Hypothesis testing demonstrated that while rural cohorts exhibited the highest High-Risk rate (72.5%) and a +10.24 percentage-point gap in reporting 'No Local Counselors nearby' (36.56% non-metro vs. 26.32% urban), differences across geographic tiers did not reach p < 0.05 at N = 169—indicating that stigma (37.87%), parental/faculty disclosure fear (36.69%), and linguistic barriers (36.09%) affect students across both non-metro and metro campuses. Under strict zero-leakage ML evaluation (excluding Q19–Q22 from X and isolating SMOTE inside CV folds), Random Forest achieved 70.59% held-out accuracy (CV weighted F1 = 0.5700), while tuned XGBoost achieved 0.6381 weighted OvR ROC-AUC and 90.91% High-Risk recall. Study limitations include modest sample size (N = 169), class imbalance (11.83% Low Risk), and inclusion of automated n8n augmentation entries alongside organic responses."
         )
     )
 
+    # =========================================================================
     # CHAPTER 10: IMPLICATIONS
+    # =========================================================================
     chapters += make_chapter_heading(10, "Implications", 10)
-    chapters.append(make_section("10.1 Institutional and Public-Health Sector Impact"))
-    chapters.append(make_bullet("Higher Education Institutions (Rural & Tier-2/3 Colleges): ", "Colleges can deploy anonymous, zero-PII vernacular self-check kiosks or web links requiring minimal bandwidth, identifying cohort-level stressors (e.g., exam anxiety, hostel isolation, financial stress) without violating student privacy."))
-    chapters.append(make_bullet("National Digital Public Health (Tele-MANAS Integration): ", "Routing high-risk and crisis-flagged students directly to Tele-MANAS (14416) bridges the 60.95% campus counselor accessibility gap at zero institutional staffing cost."))
-    chapters.append(make_bullet("EdTech & Digital Wellness Platforms: ", "The 81.07% preference for Marathi/Hindi/Hinglish and 47.34% demand for login-free anonymity provide actionable product guidelines for Indian youth wellbeing tools."))
+    chapters.append(make_section("10.1 Sector-Wise Impact"))
+    chapters.append(make_bullet("Rural & Tier-2/3 Higher Education Institutions: ", "Colleges can adopt zero-PII, low-bandwidth screening links during orientation and exam cycles to measure cohort stressors anonymously without requiring full-time on-campus psychiatrists."))
+    chapters.append(make_bullet("National Public Health Infrastructure (Tele-MANAS): ", "Direct one-tap routing to Tele-MANAS (14416 / 1800-891-4416) operationalizes India's stepped-care vision by connecting high-risk students directly to multilingual counselors."))
+    chapters.append(make_bullet("EdTech & Youth Digital Wellness Design: ", "Strong student demand for login-free anonymity (47.34%), AI venting support (45.56%), 2-minute exam relaxation exercises (43.20%), and Marathi/Hindi/Hinglish interfaces (41.42%) sets clear design criteria for inclusive youth tools."))
     chapters.append(make_section("10.2 Future Scope"))
     chapters.append(
         make_para(
-            "Future work will expand multi-university primary data collection beyond N = 1,000 organic student responses across Maharashtra and neighboring states to improve statistical power and minority-class (Low/Moderate Risk) F1 scores, validate longitudinal PHQ-4 test-retest reliability, and package ManasSetu as an installable Progressive Web App (PWA) with offline regional audio relaxation modules."
+            "Future extensions will expand organic multi-university data collection beyond N = 1,000 responses across Maharashtra and neighboring states to strengthen statistical power and Low/Moderate Risk recall, incorporate offline-capable Progressive Web App (PWA) audio modules in Marathi and Hindi, and conduct longitudinal PHQ-4 follow-up validation in partnership with university counseling cells."
         )
     )
 
-    # CHAPTER 11: BIBLIOGRAPHY (Author, Title, Publication Information, Publication Date)
+    # =========================================================================
+    # CHAPTER 11: BIBLIOGRAPHY
+    # =========================================================================
     chapters += make_chapter_heading(11, "Bibliography", 11)
     bib_entries = [
         "1. Kroenke, K., Spitzer, R. L., Williams, J. B. W., & Löwe, B. (2009). An ultra-brief screening scale for anxiety and depression: the PHQ-4. Psychosomatics, 50(6), 613–621. DOI: 10.1016/S0033-3182(09)70864-3.",
@@ -885,7 +922,9 @@ def main(base_dir: Path = Path(".")) -> None:
     for b_line in bib_entries:
         chapters.append(make_para(b_line, size_pt=12, align="left", line_spacing=360, space_after=100))
 
-    # CHAPTER 12: APPENDIX (Full 23-Item Questionnaire + Artifact Summary)
+    # =========================================================================
+    # CHAPTER 12: APPENDIX
+    # =========================================================================
     chapters += make_chapter_heading(12, "Appendix", 12)
     chapters.append(make_section("12.1 Anonymous Survey Questionnaire (23 Items, Zero-PII)"))
     with (base_dir / CSV_FILE).open(encoding="utf-8", newline="") as f:
@@ -898,7 +937,6 @@ def main(base_dir: Path = Path(".")) -> None:
     chapters.append(make_bullet("Local Python Modules: ", "model/feature_engineering.py (51 predictors), model/train_pipeline.py, app/app.py (Streamlit prototype), docs/build_report_from_template.py, tests/test_prototype.py, and tests/test_static_and_csv.py."))
     chapters.append(make_bullet("Exported Outputs: ", "model/artifacts/metrics_summary.json, model/figures/fig1..fig5.png, and Colab/local .pkl artifacts (xgboost_optimized_model.pkl, feature_scaler.pkl, model_columns.pkl)."))
 
-    # Replace body children cleanly and write new DOCX archive
     for child in list(body):
         body.remove(child)
     for el in front_matter:

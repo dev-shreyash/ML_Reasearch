@@ -49,3 +49,4 @@
 - **[2026-12-06 15:50 IST]** Pushed `main` (`5b2a196..a9862e6`) to `https://github.com/dev-shreyash/ML_Reasearch.git` via `gh auth git-credential` (`branch 'main' set up to track 'origin/main'`).
 - **[2026-12-06 15:53 IST]** Reorganized repository into dedicated folders (`docs/`, `model/`, `app/`, `data/`, `tests/`), updated all script/import paths and `README.md`, and re-verified `docs/build_report_from_template.py` + `tests/test_static_and_csv.py`.
 - **[2026-12-06 15:55 IST]** Added `AGENTS.md` and `CLAUDE.md` repository instructions and prepared new commit.
+- **[2026-12-06 15:58 IST]** Fixed OOXML root namespace prefixes (`mc:Ignorable="w14 wp14"`), fixed `<w:pPr>` child ordering before `<w:bookmarkStart>` on Chapters 1 & 2, expanded Chapters 3–12 with complete tables (`11` total) and narratives, rebuilt `docs/MCA_Research_Report_Final.docx` (`567,560 bytes`), and verified `Paragraphs with pPr not first child: 0` + `3/3` tests OK.
