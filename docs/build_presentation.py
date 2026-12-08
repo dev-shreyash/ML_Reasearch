@@ -1,52 +1,56 @@
-"""Generate an interactive, animated 12-slide widescreen (.pptx) deck in pure Python OOXML.
+"""Generate a 10-slide Swiss/Editorial White-Theme MCA Defense Presentation (.pptx).
 
-Builds `docs/MCA_Research_Presentation.pptx` directly from:
-- `model/artifacts/metrics_summary.json` (100% factual Colab & test metrics)
-- `data/Copy of Student Wellbeing Survey Responses - Form responses 1.csv`
-- `model/figures/fig1..fig5.png` (real Colab charts)
-- `docs/presentation_assets/{hero_cover,campus_editorial,xai_triage}.jpg`
-
-Includes native OOXML slide transitions (`p:transition`), staggered cascading
-entrance animations (`p:timing`), clickable interactive slide-jump navigation pills
-(`ppaction://hlinksldjump`), and speaker notes (`ppt/notesSlides/`).
+Design system:
+- Strict 10-slide narrative arc: Problem -> Evidence -> Gaps -> Findings ->
+  Solution -> Architecture -> Implementation -> Results -> Conclusion
+- Strict White Theme: Pure white (#FFFFFF) / warm off-white (#F8FAFC),
+  Charcoal (#111827), Deep Navy (#1E3A5F), Muted Teal (#0F766E), Slate (#475569)
+- Clean sans-serif typography (Arial), hairline dividers, native OOXML tables,
+  editable Slide 7 architecture workflow shapes & arrows, real Wikimedia Commons
+  photographs, real live Streamlit Chrome screenshots, and verified metrics from
+  `model/artifacts/metrics_summary.json` and `data/*.csv`.
+- Progressive click-or-smooth OOXML fade animations (`p:timing`) and gentle fade
+  transitions (`p:transition`), plus full speaker notes (`ppt/notesSlides/`).
 """
 
 from __future__ import annotations
 
-import csv
 import json
 from pathlib import Path
 import struct
 from typing import Any, Dict, List, Optional, Tuple
-import xml.etree.ElementTree as ET
 import zipfile
 
 
 P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
 A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-REL_NS = "http://schemas.openxmlformats.org/package/relationships"
+REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
 CT_NS = "http://schemas.openxmlformats.org/package/2006/content-types"
 
 SLIDE_W = 12192000  # 13.333 in (16:9 widescreen)
 SLIDE_H = 6858000   # 7.500 in
 
-# Cohesive Dark-Midnight & Luminous Cyan/Emerald/Amber Theme
-BG_DARK = "0B132B"
-BG_SLATE = "111C38"
-CARD_DARK = "172549"
-CARD_ALT = "1B2E58"
-CARD_BORDER = "2A4478"
-ACCENT_CYAN = "06B6D4"
-ACCENT_TEAL = "14B8A6"
-ACCENT_EMERALD = "10B981"
-ACCENT_AMBER = "F59E0B"
-ACCENT_CORAL = "EF4444"
-ACCENT_INDIGO = "6366F1"
-TXT_LIGHT = "F8FAFC"
-TXT_MUTED = "CBD5E1"
-TXT_DIM = "94A3B8"
+# Cohesive White Editorial Theme
+BG_WHITE = "FFFFFF"
+BG_SOFT = "F8FAFC"
+BG_PANEL = "F1F5F9"
+BG_TEAL_SOFT = "F0FDFA"
+BG_RED_SOFT = "FEF2F2"
+BG_AMBER_SOFT = "FFFBEB"
+
+CHARCOAL = "111827"
+TXT_BODY = "374151"
+TXT_MUTED = "64748B"
+NAVY = "1E3A5F"
+MUTED_BLUE = "2563EB"
+TEAL = "0F766E"
+CRIMSON = "B91C1C"
+AMBER = "B45309"
+HAIRLINE = "CBD5E1"
 WHITE = "FFFFFF"
+
+FONT = "Arial"
 
 
 def emu(inches: float) -> int:
@@ -80,7 +84,7 @@ def get_image_size(path: Path) -> Tuple[int, int]:
             if marker in (0xC0, 0xC1, 0xC2, 0xC3):
                 h, w = struct.unpack(">HH", data[i + 5 : i + 9])
                 return int(w), int(h)
-            if marker == 0xD9 or marker == 0xDA:
+            if marker in (0xD9, 0xDA):
                 break
             seg_len = struct.unpack(">H", data[i + 2 : i + 4])[0]
             i += 2 + seg_len
@@ -98,19 +102,20 @@ def fit_box(img_w: int, img_h: int, box_x: int, box_y: int, box_w: int, box_h: i
 
 
 class SlideBuilder:
-    """Builds individual slide XML, relationships, animations, and speaker notes."""
+    """Builds editable OOXML slide shapes, native tables, lines, progressive animations & notes."""
 
-    def __init__(self, slide_num: int, bg_hex: str = BG_DARK, transition: str = "fade") -> None:
+    def __init__(self, slide_num: int, bg_hex: str = BG_WHITE, transition: str = "fade") -> None:
         self.slide_num = slide_num
         self.bg_hex = bg_hex
         self.transition = transition
         self.next_spid = 100
-        self.next_rid = 2  # rId1 reserved for slideLayout1
+        self.next_rid = 2
         self.shapes: List[str] = []
         self.rels: List[Tuple[str, str, str]] = [
             ("rId1", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout", "../slideLayouts/slideLayout1.xml")
         ]
-        self.anim_spids: List[int] = []
+        # Map step_idx -> list of spids (step 0 = on entry afterEffect, step >= 1 = clickEffect)
+        self.anim_groups: Dict[int, List[int]] = {}
         self.notes_text: str = ""
 
     def alloc_spid(self) -> int:
@@ -130,6 +135,10 @@ class SlideBuilder:
             f"slide{target_slide_num}.xml",
         )
 
+    def _register_anim(self, spid: int, anim_step: Optional[int]) -> None:
+        if anim_step is not None:
+            self.anim_groups.setdefault(anim_step, []).append(spid)
+
     def add_image(
         self,
         media_target: str,
@@ -138,25 +147,28 @@ class SlideBuilder:
         w: int,
         h: int,
         *,
-        animate: bool = True,
-        alpha_pct: Optional[int] = None,
+        anim_step: Optional[int] = None,
+        border_col: Optional[str] = None,
+        border_pt: float = 0.75,
     ) -> int:
         spid = self.alloc_spid()
         rid = self.add_rel(
             "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image",
             f"../media/{media_target}",
         )
-        alpha_xml = f'<a:alphaModFix amt="{alpha_pct * 1000}"/>' if alpha_pct is not None else ""
+        ln_xml = (
+            f'<a:ln w="{int(border_pt * 12700)}"><a:solidFill><a:srgbClr val="{border_col}"/></a:solidFill></a:ln>'
+            if border_col else "<a:ln><a:noFill/></a:ln>"
+        )
         self.shapes.append(
             f'<p:pic>'
             f'<p:nvPicPr><p:cNvPr id="{spid}" name="Pic{spid}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>'
-            f'<p:blipFill><a:blip r:embed="{rid}">{alpha_xml}</a:blip><a:stretch><a:fillRect/></a:stretch></p:blipFill>'
+            f'<p:blipFill><a:blip r:embed="{rid}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>'
             f'<p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/></a:xfrm>'
-            f'<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>'
+            f'<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>{ln_xml}</p:spPr>'
             f'</p:pic>'
         )
-        if animate:
-            self.anim_spids.append(spid)
+        self._register_anim(spid, anim_step)
         return spid
 
     def add_rect(
@@ -166,17 +178,16 @@ class SlideBuilder:
         w: int,
         h: int,
         *,
-        fill: Optional[str] = CARD_DARK,
-        fill_alpha: Optional[int] = None,
+        fill: Optional[str] = None,
         line: Optional[str] = None,
-        line_pt: float = 1.0,
-        radius: int = 12000,
+        line_pt: float = 0.75,
+        radius: int = 0,
         text_runs: Optional[List[Dict[str, Any]]] = None,
         valign: str = "t",
-        pad_lr: int = 140000,
-        pad_tb: int = 90000,
+        pad_lr: int = 90000,
+        pad_tb: int = 50000,
         jump_slide: Optional[int] = None,
-        animate: bool = False,
+        anim_step: Optional[int] = None,
     ) -> int:
         spid = self.alloc_spid()
         hlink_xml = ""
@@ -184,36 +195,35 @@ class SlideBuilder:
             j_rid = self.add_slide_jump_rel(jump_slide)
             hlink_xml = f'<a:hlinkClick r:id="{j_rid}" action="ppaction://hlinksldjump"/>'
 
-        if fill is None:
-            fill_xml = "<a:noFill/>"
-        else:
-            a_xml = f'<a:alpha val="{fill_alpha * 1000}"/>' if fill_alpha is not None else ""
-            fill_xml = f'<a:solidFill><a:srgbClr val="{fill}">{a_xml}</a:srgbClr></a:solidFill>'
-
-        if line is None:
-            ln_xml = "<a:ln><a:noFill/></a:ln>"
-        else:
-            ln_w = int(line_pt * 12700)
-            ln_xml = f'<a:ln w="{ln_w}"><a:solidFill><a:srgbClr val="{line}"/></a:solidFill></a:ln>'
-
-        geom = f'<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val {radius}"/></a:avLst></a:prstGeom>' if radius > 0 else '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
+        fill_xml = "<a:noFill/>" if fill is None else f'<a:solidFill><a:srgbClr val="{fill}"/></a:solidFill>'
+        ln_xml = (
+            f'<a:ln w="{int(line_pt * 12700)}"><a:solidFill><a:srgbClr val="{line}"/></a:solidFill></a:ln>'
+            if line else "<a:ln><a:noFill/></a:ln>"
+        )
+        geom = (
+            f'<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val {radius}"/></a:avLst></a:prstGeom>'
+            if radius > 0 else '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
+        )
 
         paras_xml = ""
         if text_runs:
             paras = []
             for p_cfg in text_runs:
                 align = p_cfg.get("align", "l")
-                spc_after = int(p_cfg.get("after", 4) * 100)
+                spc_after = int(p_cfg.get("after", 3) * 100)
                 spc_before = int(p_cfg.get("before", 0) * 100)
-                line_spc = p_cfg.get("line_spc", 115)
-                runs = p_cfg.get("runs", [(p_cfg.get("text", ""), p_cfg.get("size", 14), p_cfg.get("bold", False), p_cfg.get("color", TXT_LIGHT))])
+                line_spc = p_cfg.get("line_spc", 118)
+                runs = p_cfg.get("runs", [(p_cfg.get("text", ""), p_cfg.get("size", 12), p_cfg.get("bold", False), p_cfg.get("color", CHARCOAL))])
                 r_xmls = []
-                for txt, sz, bold, col in runs:
+                for item in runs:
+                    txt, sz, bold, col = item[0], item[1], item[2], item[3]
+                    italic = item[4] if len(item) > 4 else False
                     b_attr = ' b="1"' if bold else ""
+                    i_attr = ' i="1"' if italic else ""
                     r_xmls.append(
-                        f'<a:r><a:rPr lang="en-US" sz="{int(sz * 100)}"{b_attr} dirty="0">'
+                        f'<a:r><a:rPr lang="en-US" sz="{int(sz * 100)}"{b_attr}{i_attr} dirty="0">'
                         f'<a:solidFill><a:srgbClr val="{col}"/></a:solidFill>'
-                        f'<a:latin typeface="Calibri"/><a:cs typeface="Calibri"/>'
+                        f'<a:latin typeface="{FONT}"/><a:cs typeface="{FONT}"/>'
                         f'</a:rPr><a:t>{xml_esc(txt)}</a:t></a:r>'
                     )
                 paras.append(
@@ -224,7 +234,7 @@ class SlideBuilder:
                 )
             paras_xml = "".join(paras)
         else:
-            paras_xml = "<a:p><a:endParaRPr lang=\"en-US\"/></a:p>"
+            paras_xml = '<a:p><a:endParaRPr lang="en-US"/></a:p>'
 
         self.shapes.append(
             f'<p:sp>'
@@ -235,122 +245,200 @@ class SlideBuilder:
             f'<a:lstStyle/>{paras_xml}</p:txBody>'
             f'</p:sp>'
         )
-        if animate:
-            self.anim_spids.append(spid)
+        self._register_anim(spid, anim_step)
         return spid
 
-    def add_nav_bar(self, active_idx: int) -> None:
-        """Add clickable top navigation bar linking directly to main deck sections."""
-        nav_items = [
-            ("Navigator", 2),
-            ("Problem", 3),
-            ("Method", 5),
-            ("Survey Data", 6),
-            ("ML & SHAP", 8),
-            ("Live Demo", 10),
-            ("Testing", 11),
-            ("Conclusion", 12),
-        ]
-        # Top subtle header strip
-        self.add_rect(0, 0, SLIDE_W, emu(0.48), fill=BG_SLATE, radius=0, animate=False)
-        start_x = emu(0.45)
-        pill_w = emu(1.42)
-        gap = emu(0.11)
-        for idx, (lbl, target_s) in enumerate(nav_items):
-            is_active = target_s == self.slide_num or (idx == active_idx)
-            px = start_x + idx * (pill_w + gap)
-            self.add_rect(
-                px,
-                emu(0.09),
-                pill_w,
-                emu(0.30),
-                fill=ACCENT_CYAN if is_active else CARD_DARK,
-                line=ACCENT_CYAN if is_active else CARD_BORDER,
-                line_pt=0.75,
-                radius=45000,
-                valign="ctr",
-                pad_lr=40000,
-                pad_tb=15000,
-                jump_slide=target_s,
-                text_runs=[{"text": lbl, "size": 9.5, "bold": True, "color": BG_DARK if is_active else TXT_MUTED, "align": "ctr", "after": 0}],
+    def add_line(
+        self,
+        x: int,
+        y: int,
+        w: int,
+        h: int,
+        *,
+        color: str = HAIRLINE,
+        width_pt: float = 0.75,
+        tail_arrow: bool = False,
+        anim_step: Optional[int] = None,
+    ) -> int:
+        spid = self.alloc_spid()
+        ln_w = int(width_pt * 12700)
+        arrow_xml = '<a:tailEnd type="triangle" w="med" len="med"/>' if tail_arrow else ""
+        self.shapes.append(
+            f'<p:cxnSp>'
+            f'<p:nvCxnSpPr><p:cNvPr id="{spid}" name="Conn{spid}"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr>'
+            f'<p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/></a:xfrm>'
+            f'<a:prstGeom prst="line"><a:avLst/></a:prstGeom>'
+            f'<a:ln w="{ln_w}"><a:solidFill><a:srgbClr val="{color}"/></a:solidFill>{arrow_xml}</a:ln>'
+            f'</p:spPr><p:style><a:lnRef idx="1"><a:schemeClr val="accent1"/></a:lnRef><a:fillRef idx="0"><a:schemeClr val="accent1"/></a:fillRef><a:effectRef idx="0"><a:schemeClr val="accent1"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="tx1"/></a:fontRef></p:style>'
+            f'</p:cxnSp>'
+        )
+        self._register_anim(spid, anim_step)
+        return spid
+
+    def add_table(
+        self,
+        x: int,
+        y: int,
+        w: int,
+        h: int,
+        col_widths: List[int],
+        headers: List[str],
+        rows: List[List[str]],
+        *,
+        header_fill: str = NAVY,
+        row_font_pt: float = 10.5,
+        hdr_font_pt: float = 10.5,
+        anim_step: Optional[int] = None,
+    ) -> int:
+        """Create a crisp native editable OOXML PowerPoint table."""
+        spid = self.alloc_spid()
+        grid_cols = "".join(f'<a:gridCol w="{cw}"/>' for cw in col_widths)
+        row_h = int(h / (len(rows) + 1))
+
+        def cell_xml(txt: str, fill_hex: str, bold: bool, col_hex: str, sz: float) -> str:
+            b_attr = ' b="1"' if bold else ""
+            bdr_col = HAIRLINE
+            bdrs = "".join(
+                f'<a:{side} w="6350" cmpd="sng"><a:solidFill><a:srgbClr val="{bdr_col}"/></a:solidFill></a:{side}>'
+                for side in ("lnL", "lnR", "lnT", "lnB")
             )
-        # Slide badge on far right
+            return (
+                f'<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>'
+                f'<a:p><a:pPr algn="l"><a:lnSpc><a:spcPct val="112000"/></a:lnSpc></a:pPr>'
+                f'<a:r><a:rPr lang="en-US" sz="{int(sz * 100)}"{b_attr} dirty="0">'
+                f'<a:solidFill><a:srgbClr val="{col_hex}"/></a:solidFill>'
+                f'<a:latin typeface="{FONT}"/><a:cs typeface="{FONT}"/></a:rPr>'
+                f'<a:t>{xml_esc(txt)}</a:t></a:r></a:p></a:txBody>'
+                f'<a:tcPr anchor="ctr" marL="85000" marR="85000" marT="45000" marB="45000">'
+                f'{bdrs}<a:solidFill><a:srgbClr val="{fill_hex}"/></a:solidFill></a:tcPr></a:tc>'
+            )
+
+        trs = [f'<a:tr h="{row_h}">' + "".join(cell_xml(hd, header_fill, True, WHITE, hdr_font_pt) for hd in headers) + '</a:tr>']
+        for r_idx, row in enumerate(rows):
+            bg = BG_WHITE if r_idx % 2 == 0 else BG_SOFT
+            trs.append(
+                f'<a:tr h="{row_h}">'
+                + "".join(
+                    cell_xml(val, bg, c_i == 0, NAVY if c_i == 0 else CHARCOAL, row_font_pt)
+                    for c_i, val in enumerate(row)
+                )
+                + "</a:tr>"
+            )
+
+        self.shapes.append(
+            f'<p:graphicFrame>'
+            f'<p:nvGraphicFramePr><p:cNvPr id="{spid}" name="Table{spid}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>'
+            f'<p:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/></p:xfrm>'
+            f'<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">'
+            f'<a:tbl><a:tblPr firstRow="1" bandRow="1"/><a:tblGrid>{grid_cols}</a:tblGrid>{"".join(trs)}</a:tbl>'
+            f'</a:graphicData></a:graphic></p:graphicFrame>'
+        )
+        self._register_anim(spid, anim_step)
+        return spid
+
+    def add_header_chrome(self, section_idx: int, section_kicker: str, insight_title: str, source_footer: str = "") -> None:
+        """Minimalist Swiss header tracker, editorial insight headline, and bottom citation line."""
+        nav_labels = [
+            ("01 Cover", 1),
+            ("02 Problem", 2),
+            ("03 Evidence", 3),
+            ("04 Gaps", 4),
+            ("05 Findings", 5),
+            ("06 Solution", 6),
+            ("07 Architecture", 7),
+            ("08 Prototype", 8),
+            ("09 Results", 9),
+            ("10 Conclusion", 10),
+        ]
+        # Ultra-clean top navigation breadcrumbs
+        x_cur = emu(0.55)
+        step_w = emu(1.13)
+        for idx, (lbl, target_s) in enumerate(nav_labels):
+            is_act = (idx + 1) == section_idx
+            self.add_rect(
+                x_cur, emu(0.14), step_w, emu(0.24),
+                fill=None, pad_lr=0, pad_tb=0, valign="ctr", jump_slide=target_s,
+                text_runs=[{"text": lbl, "size": 8.2, "bold": is_act, "color": NAVY if is_act else TXT_MUTED, "align": "l", "after": 0}],
+            )
+            if is_act:
+                self.add_line(x_cur, emu(0.40), emu(0.85), 0, color=NAVY, width_pt=2.0)
+            x_cur += step_w
+
+        # Slide index right
         self.add_rect(
-            emu(12.25),
-            emu(0.09),
-            emu(0.75),
-            emu(0.30),
-            fill=None,
-            radius=0,
-            valign="ctr",
-            pad_lr=0,
-            pad_tb=0,
-            text_runs=[{"text": f"{self.slide_num} / 12", "size": 9.5, "bold": True, "color": TXT_DIM, "align": "r", "after": 0}],
+            emu(11.9), emu(0.14), emu(0.88), emu(0.24),
+            fill=None, pad_lr=0, pad_tb=0, valign="ctr",
+            text_runs=[{"text": f"{self.slide_num} / 10", "size": 8.5, "bold": True, "color": TXT_MUTED, "align": "r", "after": 0}],
+        )
+        self.add_line(emu(0.55), emu(0.44), SLIDE_W - emu(1.1), 0, color=HAIRLINE, width_pt=0.6)
+
+        # Kicker + Conclusion-Oriented Headline
+        self.add_rect(
+            emu(0.55), emu(0.52), emu(6.0), emu(0.22),
+            fill=None, pad_lr=0, pad_tb=0,
+            text_runs=[{"text": section_kicker.upper(), "size": 9.0, "bold": True, "color": TEAL, "after": 0}],
+        )
+        self.add_rect(
+            emu(0.55), emu(0.73), emu(12.23), emu(0.62),
+            fill=None, pad_lr=0, pad_tb=0,
+            text_runs=[{"text": insight_title, "size": 20.5, "bold": True, "color": CHARCOAL, "line_spc": 110, "after": 0}],
         )
 
-    def add_slide_header(self, tag: str, title: str, subtitle: str = "") -> None:
-        self.add_rect(
-            emu(0.5), emu(0.62), emu(2.5), emu(0.26),
-            fill=None, radius=0, pad_lr=0, pad_tb=0,
-            text_runs=[{"text": tag.upper(), "size": 10, "bold": True, "color": ACCENT_CYAN, "after": 0}],
-        )
-        self.add_rect(
-            emu(0.5), emu(0.84), emu(11.8), emu(0.52),
-            fill=None, radius=0, pad_lr=0, pad_tb=0,
-            text_runs=[{"text": title, "size": 24, "bold": True, "color": WHITE, "after": 0}],
-        )
-        if subtitle:
+        if source_footer:
+            self.add_line(emu(0.55), emu(7.10), SLIDE_W - emu(1.1), 0, color=HAIRLINE, width_pt=0.5)
             self.add_rect(
-                emu(0.5), emu(1.34), emu(11.8), emu(0.32),
-                fill=None, radius=0, pad_lr=0, pad_tb=0,
-                text_runs=[{"text": subtitle, "size": 12.5, "bold": False, "color": TXT_MUTED, "after": 0}],
+                emu(0.55), emu(7.14), emu(12.23), emu(0.28),
+                fill=None, pad_lr=0, pad_tb=0, valign="ctr",
+                text_runs=[{"text": source_footer, "size": 8.0, "bold": False, "color": TXT_MUTED, "after": 0}],
             )
 
     def build_transition_xml(self) -> str:
-        trans_map = {
-            "fade": '<p:fade thruBlk="0"/>',
-            "push": '<p:push dir="r"/>',
-            "wipe": '<p:wipe dir="r"/>',
-            "cover": '<p:cover dir="l"/>',
-        }
-        inner = trans_map.get(self.transition, '<p:fade thruBlk="0"/>')
-        return f'<p:transition spd="med" advClick="1">{inner}</p:transition>'
+        if self.transition == "fade":
+            return '<p:transition spd="med" advClick="1"><p:fade thruBlk="0"/></p:transition>'
+        return '<p:transition spd="med" advClick="1"><p:fade thruBlk="0"/></p:transition>'
 
     def build_clean_timing_xml(self) -> str:
-        """Build valid OOXML cascading entrance animations with strictly unique cTn IDs."""
-        if not self.anim_spids:
+        """Build progressive OOXML Fade reveals: group 0 auto on entry, groups >= 1 on click."""
+        if not self.anim_groups:
             return ""
-        ctn_id = 10
-        pars = []
-        for idx, spid in enumerate(self.anim_spids):
-            delay_ms = idx * 130
-            c1, c2, c3 = ctn_id, ctn_id + 1, ctn_id + 2
-            ctn_id += 3
-            node_type = "afterEffect" if idx == 0 else "withEffect"
-            pars.append(
-                f'<p:par><p:cTn id="{c1}" presetID="10" presetClass="entr" presetSubtype="0" fill="hold" nodeType="{node_type}">'
-                f'<p:stCondLst><p:cond delay="{delay_ms}"/></p:stCondLst>'
-                f'<p:childTnLst>'
-                f'<p:set><p:cBhvr><p:cTn id="{c2}" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>'
-                f'<p:tgtEl><p:spTgt spid="{spid}"/></p:tgtEl>'
-                f'<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr>'
-                f'<p:to><p:strVal val="visible"/></p:to></p:set>'
-                f'<p:animEffect transition="in" filter="fade">'
-                f'<p:cBhvr><p:cTn id="{c3}" dur="420"/><p:tgtEl><p:spTgt spid="{spid}"/></p:tgtEl></p:cBhvr>'
-                f'</p:animEffect>'
-                f'</p:childTnLst>'
-                f'</p:cTn></p:par>'
+        ctn_id = 20
+        click_pars = []
+        for g_idx in sorted(self.anim_groups.keys()):
+            spids = self.anim_groups[g_idx]
+            sub_pars = []
+            for s_i, spid in enumerate(spids):
+                c1, c2, c3 = ctn_id, ctn_id + 1, ctn_id + 2
+                ctn_id += 3
+                node_type = "afterEffect" if (g_idx == 0 and s_i == 0) else ("clickEffect" if s_i == 0 else "withEffect")
+                delay_ms = s_i * 90 if g_idx == 0 else 0
+                sub_pars.append(
+                    f'<p:par><p:cTn id="{c1}" presetID="10" presetClass="entr" presetSubtype="0" fill="hold" nodeType="{node_type}">'
+                    f'<p:stCondLst><p:cond delay="{delay_ms}"/></p:stCondLst>'
+                    f'<p:childTnLst>'
+                    f'<p:set><p:cBhvr><p:cTn id="{c2}" dur="1" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst></p:cTn>'
+                    f'<p:tgtEl><p:spTgt spid="{spid}"/></p:tgtEl>'
+                    f'<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr>'
+                    f'<p:to><p:strVal val="visible"/></p:to></p:set>'
+                    f'<p:animEffect transition="in" filter="fade">'
+                    f'<p:cBhvr><p:cTn id="{c3}" dur="350"/><p:tgtEl><p:spTgt spid="{spid}"/></p:tgtEl></p:cBhvr>'
+                    f'</p:animEffect>'
+                    f'</p:childTnLst>'
+                    f'</p:cTn></p:par>'
+                )
+            p_outer, p_inner = ctn_id, ctn_id + 1
+            ctn_id += 2
+            cond_delay = "0" if g_idx == 0 else "indefinite"
+            click_pars.append(
+                f'<p:par><p:cTn id="{p_outer}" fill="hold"><p:stCondLst><p:cond delay="{cond_delay}"/></p:stCondLst>'
+                f'<p:childTnLst><p:par><p:cTn id="{p_inner}" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst>'
+                f'<p:childTnLst>{"".join(sub_pars)}</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>'
             )
+
         return (
             '<p:timing><p:tnLst><p:par>'
             '<p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot">'
             '<p:childTnLst><p:seq concurrent="1" nextAc="seek">'
-            '<p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>'
-            '<p:par><p:cTn id="3" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst>'
-            '<p:childTnLst><p:par><p:cTn id="4" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst>'
-            '<p:childTnLst>' + "".join(pars) + '</p:childTnLst>'
-            '</p:cTn></p:par></p:childTnLst></p:cTn></p:par>'
-            '</p:childTnLst></p:cTn>'
+            f'<p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>{"".join(click_pars)}</p:childTnLst></p:cTn>'
             '<p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst>'
             '<p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst>'
             '</p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>'
@@ -366,9 +454,7 @@ class SlideBuilder:
             '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>'
             '<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>'
             + "".join(self.shapes)
-            + '</p:spTree>'
-            '</p:cSld>'
-            '<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>'
+            + '</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>'
             + self.build_transition_xml()
             + self.build_clean_timing_xml()
             + '</p:sld>'
@@ -399,10 +485,8 @@ class SlideBuilder:
 
 
 def static_package_parts(num_slides: int, media_files: Dict[str, bytes]) -> Dict[str, bytes]:
-    """Build required OOXML package scaffolding (presentation, master, layout, theme, notesMaster)."""
+    """Build OOXML scaffolding matching White Editorial Theme."""
     parts: Dict[str, bytes] = {}
-
-    # [Content_Types].xml
     overrides = [
         '<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>',
         '<Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>',
@@ -435,7 +519,6 @@ def static_package_parts(num_slides: int, media_files: Dict[str, bytes]) -> Dict
         '</Relationships>'
     ).encode("utf-8")
 
-    # presentation.xml + rels
     sld_ids = "".join(f'<p:sldId id="{255 + i}" r:id="rId{10 + i}"/>' for i in range(1, num_slides + 1))
     parts["ppt/presentation.xml"] = (
         f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -473,9 +556,8 @@ def static_package_parts(num_slides: int, media_files: Dict[str, bytes]) -> Dict
         '<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>'
         '<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>'
         '</p:spTree></p:cSld>'
-        '<p:clrMap bg1="dk1" tx1="lt1" bg2="dk2" tx2="lt2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>'
-        '<p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst>'
-        '</p:sldMaster>'
+        '<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>'
+        '<p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst></p:sldMaster>'
     ).encode("utf-8")
     parts["ppt/slideMasters/_rels/slideMaster1.xml.rels"] = (
         f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="{REL_NS}">'
@@ -483,7 +565,6 @@ def static_package_parts(num_slides: int, media_files: Dict[str, bytes]) -> Dict
         '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme1.xml"/>'
         '</Relationships>'
     ).encode("utf-8")
-
     parts["ppt/slideLayouts/slideLayout1.xml"] = (
         f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         f'<p:sldLayout xmlns:a="{A_NS}" xmlns:r="{R_NS}" xmlns:p="{P_NS}" type="blank" preserve="1">'
@@ -496,15 +577,12 @@ def static_package_parts(num_slides: int, media_files: Dict[str, bytes]) -> Dict
         '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="../slideMasters/slideMaster1.xml"/>'
         '</Relationships>'
     ).encode("utf-8")
-
     parts["ppt/notesMasters/notesMaster1.xml"] = (
         f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         f'<p:notesMaster xmlns:a="{A_NS}" xmlns:r="{R_NS}" xmlns:p="{P_NS}">'
         '<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>'
         '<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>'
-        '</p:spTree></p:cSld>'
-        '<p:clrMap bg1="dk1" tx1="lt1" bg2="dk2" tx2="lt2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>'
-        '</p:notesMaster>'
+        '</p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/></p:notesMaster>'
     ).encode("utf-8")
     parts["ppt/notesMasters/_rels/notesMaster1.xml.rels"] = (
         f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="{REL_NS}">'
@@ -514,16 +592,16 @@ def static_package_parts(num_slides: int, media_files: Dict[str, bytes]) -> Dict
 
     parts["ppt/theme/theme1.xml"] = (
         f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        f'<a:theme xmlns:a="{A_NS}" name="WellbeingTheme">'
-        '<a:themeElements><a:clrScheme name="Wellbeing">'
-        '<a:dk1><a:srgbClr val="0B132B"/></a:dk1><a:lt1><a:srgbClr val="F8FAFC"/></a:lt1>'
-        '<a:dk2><a:srgbClr val="111C38"/></a:dk2><a:lt2><a:srgbClr val="CBD5E1"/></a:lt2>'
-        '<a:accent1><a:srgbClr val="06B6D4"/></a:accent1><a:accent2><a:srgbClr val="10B981"/></a:accent2>'
-        '<a:accent3><a:srgbClr val="F59E0B"/></a:accent3><a:accent4><a:srgbClr val="EF4444"/></a:accent4>'
-        '<a:accent5><a:srgbClr val="6366F1"/></a:accent5><a:accent6><a:srgbClr val="14B8A6"/></a:accent6>'
-        '<a:hlink><a:srgbClr val="38BDF8"/></a:hlink><a:folHlink><a:srgbClr val="94A3B8"/></a:folHlink>'
+        f'<a:theme xmlns:a="{A_NS}" name="WhiteEditorial">'
+        '<a:themeElements><a:clrScheme name="WhiteEditorial">'
+        '<a:dk1><a:srgbClr val="111827"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1>'
+        '<a:dk2><a:srgbClr val="1E3A5F"/></a:dk2><a:lt2><a:srgbClr val="F8FAFC"/></a:lt2>'
+        '<a:accent1><a:srgbClr val="1E3A5F"/></a:accent1><a:accent2><a:srgbClr val="0F766E"/></a:accent2>'
+        '<a:accent3><a:srgbClr val="B45309"/></a:accent3><a:accent4><a:srgbClr val="B91C1C"/></a:accent4>'
+        '<a:accent5><a:srgbClr val="2563EB"/></a:accent5><a:accent6><a:srgbClr val="475569"/></a:accent6>'
+        '<a:hlink><a:srgbClr val="2563EB"/></a:hlink><a:folHlink><a:srgbClr val="64748B"/></a:folHlink>'
         '</a:clrScheme>'
-        '<a:fontScheme name="Calibri"><a:majorFont><a:latin typeface="Calibri"/></a:majorFont><a:minorFont><a:latin typeface="Calibri"/></a:minorFont></a:fontScheme>'
+        f'<a:fontScheme name="Arial"><a:majorFont><a:latin typeface="{FONT}"/></a:majorFont><a:minorFont><a:latin typeface="{FONT}"/></a:minorFont></a:fontScheme>'
         '<a:fmtScheme name="Std"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst>'
         '<a:lnStyleLst><a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst>'
         '<a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst>'
@@ -533,555 +611,557 @@ def static_package_parts(num_slides: int, media_files: Dict[str, bytes]) -> Dict
 
     for fname, blob in media_files.items():
         parts[f"ppt/media/{fname}"] = blob
-
     return parts
 
 
 def build_deck(root_dir: Path) -> None:
     metrics = json.loads((root_dir / "model" / "artifacts" / "metrics_summary.json").read_text(encoding="utf-8"))
     st = metrics["statistics"]
-    tests = st["tests"]
     cv_b = metrics["cv_benchmark"]
     te_b = metrics["test_benchmark"]
     tx = metrics["tuned_xgboost"]
 
+    assets_dir = root_dir / "docs" / "presentation_assets"
     media_paths = {
-        "hero_cover.jpg": root_dir / "docs" / "presentation_assets" / "hero_cover.jpg",
-        "campus_editorial.jpg": root_dir / "docs" / "presentation_assets" / "campus_editorial.jpg",
-        "xai_triage.jpg": root_dir / "docs" / "presentation_assets" / "xai_triage.jpg",
-        "fig1.png": root_dir / "model" / "figures" / "fig1_geo_risk_distribution.png",
-        "fig2.png": root_dir / "model" / "figures" / "fig2_barriers_comparison.png",
-        "fig3.png": root_dir / "model" / "figures" / "fig3_model_roc_comparison.png",
-        "fig4.png": root_dir / "model" / "figures" / "fig4_confusion_matrix.png",
-        "fig5.png": root_dir / "model" / "figures" / "fig5_shap_summary.png",
+        "real_mumbai_univ.jpg": assets_dir / "real_mumbai_univ.jpg",
+        "real_campus_classroom.jpg": assets_dir / "real_campus_classroom.jpg",
+        "real_student_studying.jpg": assets_dir / "real_student_studying.jpg",
+        "fig_slide5_survey_findings.png": assets_dir / "fig_slide5_survey_findings.png",
+        "fig_slide9_shap.png": assets_dir / "fig_slide9_shap.png",
+        "ui_form_english.png": assets_dir / "ui_form_english.png",
+        "ui_form_hindi.png": assets_dir / "ui_form_hindi.png",
+        "ui_result_high_risk.png": assets_dir / "ui_result_high_risk.png",
     }
     media_files = {k: p.read_bytes() for k, p in media_paths.items()}
     media_dims = {k: get_image_size(p) for k, p in media_paths.items()}
 
     slides: List[SlideBuilder] = []
 
-    # -------------------------------------------------------------------------
-    # SLIDE 1: TITLE HERO COVER
-    # -------------------------------------------------------------------------
-    s1 = SlideBuilder(1, BG_DARK, "fade")
-    s1.add_image("hero_cover.jpg", 0, 0, SLIDE_W, SLIDE_H, animate=False)
-    s1.add_rect(0, 0, emu(8.2), SLIDE_H, fill=BG_DARK, fill_alpha=72, radius=0, animate=False)
+    # =========================================================================
+    # SLIDE 1: INTRODUCTION (Editorial Architectural Cover + Real Campus Photo)
+    # =========================================================================
+    s1 = SlideBuilder(1, BG_WHITE, "fade")
+    # Left Swiss vertical rule
+    s1.add_rect(emu(0.65), emu(0.75), emu(0.06), emu(6.00), fill=NAVY)
     s1.add_rect(
-        emu(0.75), emu(0.65), emu(6.9), emu(0.38),
-        fill=CARD_DARK, fill_alpha=85, line=ACCENT_CYAN, line_pt=1.0, radius=40000, valign="ctr",
-        animate=True,
-        text_runs=[{"text": "DES's NMITD, University of Mumbai  |  MCA Research Project (2026-2027)", "size": 11.5, "bold": True, "color": ACCENT_CYAN, "align": "ctr", "after": 0}],
+        emu(0.95), emu(0.80), emu(7.1), emu(0.32), pad_lr=0, pad_tb=0, anim_step=0,
+        text_runs=[{"text": "MCA RESEARCH PROJECT EVALUATION  |  UNIVERSITY OF MUMBAI", "size": 10.5, "bold": True, "color": TEAL, "after": 0}],
     )
     s1.add_rect(
-        emu(0.75), emu(1.25), emu(8.6), emu(2.15),
-        fill=None, radius=0, pad_lr=0, pad_tb=0, animate=True,
+        emu(0.95), emu(1.30), emu(7.1), emu(2.35), pad_lr=0, pad_tb=0, anim_step=0,
         text_runs=[{
             "text": "Early Mental Health Screening and Barrier Analysis for College Students in Rural and Semi-Urban Areas Using Machine Learning",
-            "size": 30, "bold": True, "color": WHITE, "line_spc": 118, "after": 6,
+            "size": 27, "bold": True, "color": CHARCOAL, "line_spc": 115, "after": 0,
         }],
     )
+    s1.add_line(emu(0.95), emu(3.88), emu(3.6), 0, color=NAVY, width_pt=2.0, anim_step=0)
     s1.add_rect(
-        emu(0.75), emu(3.55), emu(7.6), emu(0.75),
-        fill=None, radius=0, pad_lr=0, pad_tb=0, animate=True,
+        emu(0.95), emu(4.08), emu(7.0), emu(0.65), pad_lr=0, pad_tb=0, anim_step=0,
         text_runs=[{
-            "text": "Zero-PII Survey Analytics  |  Leak-Free PHQ-4 ML Triage  |  Explainable AI (SHAP)  |  Multilingual Tele-MANAS Prototype",
-            "size": 14, "bold": False, "color": TXT_MUTED, "line_spc": 120, "after": 0,
+            "text": "An evidence-based, Zero-PII multilingual screening and barrier-analysis framework connecting non-clinical psychosocial signals to India's 24/7 Tele-MANAS ecosystem.",
+            "size": 13, "bold": False, "color": TXT_BODY, "line_spc": 125, "after": 0,
         }],
     )
     s1.add_rect(
-        emu(0.75), emu(4.55), emu(7.6), emu(1.05),
-        fill=CARD_DARK, fill_alpha=88, line=CARD_BORDER, line_pt=1.0, radius=16000, valign="ctr", animate=True,
+        emu(0.95), emu(5.05), emu(7.0), emu(1.45), fill=BG_SOFT, line=HAIRLINE, line_pt=0.75, valign="ctr", pad_lr=140000, anim_step=0,
         text_runs=[
-            {"text": "Group 12: Shreyash Bhosale (2018173)  |  Harsh Kadam (2018163)  |  Namira Mulla (2018165)", "size": 12.5, "bold": True, "color": TXT_LIGHT, "after": 4},
-            {"text": "Internal Guide: Dr. Ruchi Gupta  |  Department of Master of Computer Applications", "size": 11.5, "bold": False, "color": ACCENT_TEAL, "after": 0},
+            {"text": "Team Group 12: Shreyash Bhosale (2018173)  |  Harsh Kadam (2018163)  |  Namira Mulla (2018165)", "size": 11.5, "bold": True, "color": NAVY, "after": 4},
+            {"text": "Internal Guide: Dr. Ruchi Gupta", "size": 11.5, "bold": True, "color": TEAL, "after": 4},
+            {"text": "DES's Navinchandra Mehta Institute of Technology and Development (NMITD), Mumbai  |  AY 2026-2027", "size": 10.5, "bold": False, "color": TXT_BODY, "after": 0},
         ],
     )
+
+    # Right full-height authentic University of Mumbai photograph
+    px, py, pw, ph = fit_box(*media_dims["real_mumbai_univ.jpg"], emu(8.45), emu(0.55), emu(4.35), emu(6.15))
+    s1.add_image("real_mumbai_univ.jpg", px, py, pw, ph, anim_step=0, border_col=HAIRLINE, border_pt=0.75)
     s1.add_rect(
-        emu(0.75), emu(5.92), emu(3.35), emu(0.55),
-        fill=ACCENT_CYAN, line=WHITE, line_pt=0.75, radius=45000, valign="ctr", jump_slide=2, animate=True,
-        text_runs=[{"text": "Launch Interactive Presentation  ->", "size": 13, "bold": True, "color": BG_DARK, "align": "ctr", "after": 0}],
+        emu(8.45), emu(6.75), emu(4.35), emu(0.28), pad_lr=0, pad_tb=0,
+        text_runs=[{"text": "Photo: University of Mumbai Fort Campus (Wikimedia Commons, CC BY 4.0)", "size": 8.0, "bold": False, "color": TXT_MUTED, "align": "r", "after": 0}],
     )
-    s1.notes_text = "Welcome panel! Present project title, Group 12 team members, guide Dr. Ruchi Gupta, and click 'Launch Interactive Presentation' to open the Interactive Navigator."
+    s1.notes_text = "Slide 1: Introduce the MCA Group 12 defense at DES's NMITD, University of Mumbai, team members, guide Dr. Ruchi Gupta, and our focus on anonymous, vernacular-accessible early screening."
     slides.append(s1)
 
-    # -------------------------------------------------------------------------
-    # SLIDE 2: INTERACTIVE NAVIGATOR & HEADLINE KPIs
-    # -------------------------------------------------------------------------
-    s2 = SlideBuilder(2, BG_DARK, "push")
-    s2.add_image("xai_triage.jpg", 0, 0, SLIDE_W, SLIDE_H, animate=False, alpha_pct=16)
-    s2.add_nav_bar(0)
-    s2.add_slide_header("Interactive Hub", "Research Overview & Clickable Section Navigator", "Click any module card below during Q&A to jump directly to that section.")
+    # =========================================================================
+    # SLIDE 2: REAL-WORLD PROBLEM (Documentary Photo + Hero Stat + 4 Bottlenecks)
+    # =========================================================================
+    s2 = SlideBuilder(2, BG_WHITE, "fade")
+    s2.add_header_chrome(
+        2,
+        "02  Real-World Problem",
+        "Silent Campus Distress Meets Scarce Support Across Non-Metro India",
+        "Photo: Regional classroom at Adithanar College, Thiruchendur (Wikimedia Commons, CC0). Rural gap: Mathur et al., 2024 (PMC12022873).",
+    )
+    # Left Documentary Photo + Problem Statement Box
+    px, py, pw, ph = fit_box(*media_dims["real_campus_classroom.jpg"], emu(0.55), emu(1.52), emu(5.25), emu(4.05))
+    s2.add_image("real_campus_classroom.jpg", px, py, pw, ph, anim_step=0, border_col=HAIRLINE, border_pt=0.75)
+    s2.add_rect(
+        emu(0.55), emu(5.72), emu(5.25), emu(1.18), fill=BG_SOFT, line=NAVY, line_pt=1.0, valign="ctr", pad_lr=120000, anim_step=0,
+        text_runs=[
+            {"text": "Core Problem Statement", "size": 10.5, "bold": True, "color": NAVY, "after": 3},
+            {"text": "Rural and semi-urban students lack early, anonymous, vernacular self-check tools to surface distress from everyday academic and social stressors before crisis escalation.", "size": 10.5, "bold": False, "color": CHARCOAL, "line_spc": 115, "after": 0},
+        ],
+    )
 
-    kpis = [
-        ("170 / 169", "Collected / Valid Records", ACCENT_CYAN, "1 incomplete row dropped cleanly"),
-        ("55.03%", "Non-Metro Cohort", ACCENT_EMERALD, "51 Rural + 42 Semi-Urban students"),
-        ("81.07%", "Prefer Regional / Hinglish", ACCENT_AMBER, "Marathi/Hindi 36.7% + Hinglish 44.4%"),
-        ("65.09%", "PHQ-4 High-Risk Screen", ACCENT_CORAL, "110 High | 39 Mod | 20 Low Risk"),
+    # Right Hero Stat + 4 Sequenced Bottlenecks (editorial list, NOT 3-card AI layout)
+    s2.add_rect(
+        emu(6.15), emu(1.52), emu(6.60), emu(1.05), fill=BG_RED_SOFT, line=CRIMSON, line_pt=1.0, valign="ctr", pad_lr=140000, anim_step=1,
+        text_runs=[{
+            "runs": [
+                ("70-90%   ", 26, True, CRIMSON),
+                ("of individuals in rural India experiencing mental distress receive no formal care due to specialist scarcity and stigma.", 11.5, False, CHARCOAL),
+            ],
+            "line_spc": 115, "after": 0,
+        }],
+    )
+
+    bottlenecks = [
+        ("01", "Campus Counselor Deficit", "Non-metro colleges frequently lack dedicated counseling cells or clear, confidential appointment workflows."),
+        ("02", "Relational Stigma & Disclosure Fear", "Students fear peer labeling ('Lok kay mahntil') and worry faculty or parents will learn of campus visits."),
+        ("03", "English-Only Tool Exclusion", "Commercial apps rely on formal clinical English and accounts, alienating Marathi, Hindi, and Hinglish youth."),
+        ("04", "Reactive Post-Crisis Intervention", "Institutions intervene only after exam failure or breakdown instead of screening everyday lifestyle proxies."),
     ]
-    for i, (num, title_k, col, sub) in enumerate(kpis):
-        kx = emu(0.5) + i * emu(3.12)
+    by = emu(2.75)
+    for idx, (num, hdr, desc) in enumerate(bottlenecks):
         s2.add_rect(
-            kx, emu(1.85), emu(2.94), emu(1.42),
-            fill=CARD_DARK, fill_alpha=92, line=col, line_pt=1.5, radius=18000, animate=True,
+            emu(6.15), by, emu(0.45), emu(0.85), fill=NAVY, valign="ctr", pad_lr=0, anim_step=2,
+            text_runs=[{"text": num, "size": 12.5, "bold": True, "color": WHITE, "align": "ctr", "after": 0}],
+        )
+        s2.add_rect(
+            emu(6.72), by, emu(6.03), emu(0.85), fill=BG_WHITE, line=HAIRLINE, line_pt=0.75, valign="ctr", pad_lr=100000, anim_step=2,
             text_runs=[
-                {"text": num, "size": 26, "bold": True, "color": col, "after": 2},
-                {"text": title_k, "size": 12, "bold": True, "color": WHITE, "after": 2},
-                {"text": sub, "size": 10, "bold": False, "color": TXT_MUTED, "after": 0},
+                {"text": hdr, "size": 12.0, "bold": True, "color": CHARCOAL, "after": 2},
+                {"text": desc, "size": 10.2, "bold": False, "color": TXT_BODY, "line_spc": 112, "after": 0},
             ],
         )
-
-    jump_cards = [
-        ("01  Problem & Context", "70-90% rural treatment gap & 4 bottlenecks", 3, ACCENT_CORAL),
-        ("02  RQs & Literature", "10 verified papers & identified research gap", 4, ACCENT_INDIGO),
-        ("03  Zero-Leakage Method", "PHQ-4 target, 51 features & SMOTE-in-CV", 5, ACCENT_CYAN),
-        ("04  Survey Insights", "Geography vs. PHQ-4 Risk Distribution", 6, ACCENT_EMERALD),
-        ("05  Barrier Analysis", "Stigma, Parents, Language & Feature Demand", 7, ACCENT_AMBER),
-        ("06  ML Benchmarking", "4 Classifiers, ROC Curves & Confusion Matrix", 8, ACCENT_CYAN),
-        ("07  SHAP Explainability", "Top non-clinical risk drivers & interpretations", 9, ACCENT_TEAL),
-        ("08  Live Multilingual Demo", "EN/MR/HI app, animations & Tele-MANAS", 10, ACCENT_EMERALD),
-        ("09  Testing & Statistics", "7/7 Docker tests & Chi-Square hypothesis table", 11, ACCENT_INDIGO),
-        ("10  Conclusion & Future", "Key takeaways, sector impact & 1,000+ roadmap", 12, ACCENT_AMBER),
-    ]
-    for idx, (jtitle, jsub, jslide, jcol) in enumerate(jump_cards):
-        row = idx // 5
-        col_i = idx % 5
-        jx = emu(0.5) + col_i * emu(2.49)
-        jy = emu(3.60) + row * emu(1.62)
-        s2.add_rect(
-            jx, jy, emu(2.34), emu(1.42),
-            fill=CARD_ALT, fill_alpha=92, line=jcol, line_pt=1.2, radius=16000, jump_slide=jslide, animate=True,
-            text_runs=[
-                {"text": jtitle, "size": 12, "bold": True, "color": jcol, "after": 4},
-                {"text": jsub, "size": 10.5, "bold": False, "color": TXT_LIGHT, "after": 6, "line_spc": 115},
-                {"text": f"Jump to Slide {jslide} ->", "size": 9.5, "bold": True, "color": TXT_DIM, "after": 0},
-            ],
-        )
-    s2.notes_text = "Use this Navigator slide as your interactive command center. Highlight the 4 headline metrics (N=169 valid, 55% non-metro, 81% regional/Hinglish preference, 65% High-Risk PHQ-4) before walking through each card."
+        by += emu(1.04)
+    s2.notes_text = "Slide 2: Reveal the real classroom context and problem statement first, then click to highlight the 70-90% rural treatment gap, and click again to walk through the 4 structural bottlenecks."
     slides.append(s2)
 
-    # -------------------------------------------------------------------------
-    # SLIDE 3: PROBLEM STATEMENT & CAMPUS DIVIDE
-    # -------------------------------------------------------------------------
-    s3 = SlideBuilder(3, BG_DARK, "wipe")
-    s3.add_nav_bar(1)
-    s3.add_slide_header("01 / Problem Statement", "Bridging the Rural & Semi-Urban Campus Mental Health Divide", "Why Indian college students face silent mental health crises despite expanding higher education.")
+    # =========================================================================
+    # SLIDE 3: EVIDENCE & RESEARCH (News + Peer-Reviewed Studies + Govt Data)
+    # =========================================================================
+    s3 = SlideBuilder(3, BG_WHITE, "fade")
+    s3.add_header_chrome(
+        3,
+        "03  Evidence & Credible Research",
+        "National Surveys, Press Reports, and Tele-MANAS Scale Prove Urgent Campus Need",
+        "Sources: The Hindu (16 May 2024) / Cherian et al. (2024, IJPM); Murthy (2017, NMHS); Kroenke et al. (2009); PIB MoHFW (2024-2026); Suhas et al. (2026, BJPsych).",
+    )
+
+    # Left Zone: Real News & National Campus Study
+    s3.add_rect(
+        emu(0.55), emu(1.52), emu(5.90), emu(5.35), fill=BG_SOFT, line=HAIRLINE, line_pt=0.75, pad_lr=160000, pad_tb=140000, anim_step=0,
+        text_runs=[
+            {"text": "NATIONAL EPIDEMIOLOGY & PRESS EVIDENCE", "size": 9.5, "bold": True, "color": NAVY, "after": 6},
+            {"text": "The Hindu Report (May 16, 2024) on NIMHANS 9-State Study", "size": 14, "bold": True, "color": CHARCOAL, "after": 4},
+            {"text": "Cherian et al. (2024/2025, Indian J. Psychol. Med.) evaluated Indian college youth across 15 cities and 9 states using PHQ-9 and GAD-7:", "size": 11, "bold": False, "color": TXT_BODY, "line_spc": 118, "after": 10},
+            {"runs": [("33.6%  ", 19, True, CRIMSON), ("Moderate-to-severe depressive symptoms (PHQ-9)", 11, False, CHARCOAL)], "after": 6},
+            {"runs": [("23.2%  ", 19, True, AMBER), ("Moderate-to-severe generalized anxiety (GAD-7)", 11, False, CHARCOAL)], "after": 6},
+            {"runs": [("18.8%  ", 19, True, NAVY), ("Lifetime suicidal thoughts (6.7% past attempt)", 11, False, CHARCOAL)], "after": 12},
+            {"text": "Supporting National Findings", "size": 12, "bold": True, "color": NAVY, "after": 4},
+            {"text": "  • NMHS India (Murthy, 2017): 70-92% treatment gap; <1 psychiatrist per 100k population.", "size": 10.5, "bold": False, "color": TXT_BODY, "line_spc": 116, "after": 4},
+            {"text": "  • Jaisoorya (2021, IJMR): Urged stigma-free campus screening integrated with national care cascades (Debnath et al., 2025).", "size": 10.5, "bold": False, "color": TXT_BODY, "line_spc": 116, "after": 0},
+        ],
+    )
+
+    # Right Zone: Top = Clinical & ML Foundations; Bottom = Govt Tele-MANAS Scale
+    s3.add_rect(
+        emu(6.75), emu(1.52), emu(6.03), emu(2.65), fill=BG_WHITE, line=TEAL, line_pt=1.0, pad_lr=160000, pad_tb=120000, anim_step=1,
+        text_runs=[
+            {"text": "VALIDATED PSYCHOMETRIC & COMPUTATIONAL BASELINE", "size": 9.5, "bold": True, "color": TEAL, "after": 5},
+            {"text": "  • PHQ-4 (Kroenke et al., 2009; Lowe et al., 2010): Ultra-brief 4-item PHQ-2 + GAD-2 scale; subscale >= 3 flags clinical risk without fatigue.", "size": 10.5, "bold": False, "color": CHARCOAL, "line_spc": 116, "after": 4},
+            {"text": "  • Imbalanced ML & XAI: Fold-isolated SMOTE (Chawla et al., 2002; Lemaitre et al., 2017) prevents CV leakage; TreeExplainer SHAP (Lundberg & Lee, 2017) surfaces interpretable drivers.", "size": 10.5, "bold": False, "color": CHARCOAL, "line_spc": 116, "after": 4},
+            {"text": "  • Legal & Quality Standards: MHCA 2017 Sec. 23 Confidentiality, DPDPA 2023 minimization, TRIPOD+AI (Collins et al., 2024), ISO/IEC 25010.", "size": 10.5, "bold": False, "color": CHARCOAL, "line_spc": 116, "after": 0},
+        ],
+    )
 
     s3.add_rect(
-        emu(0.5), emu(1.80), emu(7.05), emu(1.02),
-        fill=CARD_ALT, line=ACCENT_CYAN, line_pt=1.5, radius=14000, animate=True,
+        emu(6.75), emu(4.35), emu(6.03), emu(2.52), fill=BG_TEAL_SOFT, line=TEAL, line_pt=1.0, pad_lr=160000, pad_tb=120000, anim_step=2,
         text_runs=[
-            {"text": "Core Problem Statement", "size": 11, "bold": True, "color": ACCENT_CYAN, "after": 2},
-            {"text": "Absence of anonymous, regional-language early screening and barrier-analysis frameworks for rural and semi-urban college students leads to unaddressed distress and delayed care.", "size": 12.5, "bold": False, "color": WHITE, "after": 0},
+            {"text": "GOVERNMENT DIGITAL HEALTH PROOF: TELE-MANAS (14416)", "size": 9.5, "bold": True, "color": TEAL, "after": 5},
+            {"text": "Launched Oct 10, 2022 (MoHFW) for 24/7 toll-free multilingual counseling (PIB releases & Suhas et al., 2026, Br. J. Psychiatry):", "size": 10.5, "bold": False, "color": CHARCOAL, "line_spc": 116, "after": 8},
+            {"runs": [("10.0 Lakh+ calls  ", 13.5, True, NAVY), ("crossed by May 29, 2024 (PIB)", 10.5, False, TXT_BODY)], "after": 4},
+            {"runs": [("29.82 Lakh calls  ", 13.5, True, NAVY), ("reached by Dec 2025 (MoHFW)", 10.5, False, TXT_BODY)], "after": 4},
+            {"runs": [("47.75 Lakh+ calls ", 13.5, True, CRIMSON), ("reported ahead of World Mental Health Day (Oct 2026, PIB)", 10.5, False, TXT_BODY)], "after": 0},
         ],
     )
-    bottlenecks = [
-        ("60.95% Lack Clear Counselor Access", "103 of 169 students report no campus counselor, unsure status, or an awkward booking process (PMC9210532).", ACCENT_CORAL),
-        ("81.07% Prefer Regional / Hinglish", "Commercial apps rely on formal English & heavy data, alienating Marathi, Hindi, and Hinglish speakers.", ACCENT_AMBER),
-        ("37.87% Social Stigma & Disclosure Fear", "'Log Kya Kahenge' (37.87%) and fear of parents/faculty finding out (36.69%) prevent clinical visits.", ACCENT_INDIGO),
-        ("21.30% Handle Crises Completely Alone", "1 in 5 students (36/169) would reach out to 'No One' in an emotional crisis, underscoring urgent triage.", ACCENT_TEAL),
-    ]
-    for i, (bt, bd, bcol) in enumerate(bottlenecks):
-        by = emu(2.98) + i * emu(1.01)
-        s3.add_rect(
-            emu(0.5), by, emu(7.05), emu(0.88),
-            fill=CARD_DARK, line=bcol, line_pt=1.2, radius=12000, animate=True,
-            text_runs=[
-                {"text": bt, "size": 12.5, "bold": True, "color": bcol, "after": 2},
-                {"text": bd, "size": 10.8, "bold": False, "color": TXT_MUTED, "after": 0},
-            ],
-        )
-
-    cw, ch = media_dims["campus_editorial.jpg"]
-    cx, cy, c_w, c_h = fit_box(cw, ch, emu(7.80), emu(1.85), emu(5.05), emu(5.05))
-    s3.add_rect(emu(7.75), emu(1.80), emu(5.15), emu(5.15), fill=CARD_DARK, line=CARD_BORDER, line_pt=1.0, radius=18000, animate=True)
-    s3.add_image("campus_editorial.jpg", cx, cy, c_w, c_h, animate=True)
-    s3.notes_text = "Explain the four structural bottlenecks documented in both peer-reviewed literature (70-90% rural treatment gap) and our own empirical survey (60.95% lacking clear counselor access, 81.07% non-English language preference)."
+    s3.notes_text = "Slide 3: Anchor problem in real Indian news (The Hindu May 2024 NIMHANS study), clinical standards (PHQ-4, TRIPOD+AI), and PIB official Tele-MANAS growth to 47.75 lakh+ calls."
     slides.append(s3)
 
-    # -------------------------------------------------------------------------
-    # SLIDE 4: RESEARCH QUESTIONS & LITERATURE REVIEW
-    # -------------------------------------------------------------------------
-    s4 = SlideBuilder(4, BG_DARK, "fade")
-    s4.add_nav_bar(1)
-    s4.add_slide_header("02 / Research Questions & Literature", "Research Objectives & Verified Literature Gap Analysis", "Ten peer-reviewed clinical, policy, and ML studies anchor our study design.")
-
-    s4.add_rect(
-        emu(0.5), emu(1.78), emu(5.9), emu(1.38),
-        fill=CARD_ALT, line=ACCENT_CYAN, line_pt=1.2, radius=14000, animate=True,
-        text_runs=[
-            {"text": "Research Questions & Hypothesis (H1)", "size": 12, "bold": True, "color": ACCENT_CYAN, "after": 4},
-            {"text": "RQ1: How do stigma, language, and counselor barriers differ between rural/semi-urban and urban Indian students?", "size": 10.8, "color": WHITE, "after": 3},
-            {"text": "RQ2: Can ML predict PHQ-4 tiers strictly from non-clinical Q1-Q18 predictors without target leakage?", "size": 10.8, "color": WHITE, "after": 0},
-        ],
+    # =========================================================================
+    # SLIDE 4: EXISTING SOLUTIONS & RESEARCH GAPS (Native Table + Photo + Gaps)
+    # =========================================================================
+    s4 = SlideBuilder(4, BG_WHITE, "fade")
+    s4.add_header_chrome(
+        4,
+        "04  Existing Solutions & Research Gaps",
+        "Existing Campus and App Solutions Fail on Anonymity, Language, and Leakage Rigor",
+        "Photo: Rural student studying with mobile device in India (Wikimedia Commons, CC BY-SA 3.0).",
     )
-    s4.add_rect(
-        emu(6.6), emu(1.78), emu(6.2), emu(1.38),
-        fill=CARD_ALT, line=ACCENT_EMERALD, line_pt=1.2, radius=14000, animate=True,
-        text_runs=[
-            {"text": "Identified Gap Bridged by This Study", "size": 12, "bold": True, "color": ACCENT_EMERALD, "after": 4},
-            {"text": "Existing work validates PHQ-4/PHQ-9/GAD-7 clinically or outlines national campus policy, but lacks an open, zero-PII, leak-free ML + SHAP + vernacular Tele-MANAS prototype built on primary Indian student barrier data.", "size": 11, "color": TXT_LIGHT, "after": 0},
+    s4.add_table(
+        emu(0.55), emu(1.52), emu(8.65), emu(3.35),
+        [emu(1.95), emu(2.15), emu(2.10), emu(2.45)],
+        ["Existing Modality", "Privacy & Stigma", "Language & Access", "Primary Unsolved Limitation"],
+        [
+            ["Campus Counseling Desks", "Low: physical visits risk peer & faculty visibility", "English / limited hours", "60.95% of campuses lack clear active access"],
+            ["University ERP / Grievances", "None: tied to student roll number & login", "Formal English portals", "Students avoid disclosing distress to faculty"],
+            ["Commercial Wellness Apps", "Moderate: requires signup, email & paywalls", "Predominantly urban English", "Excludes 81.1% regional / Hinglish comfort"],
+            ["Prior Academic ML Drafts", "Offline notebooks only; no safe live triage", "Raw 91-col dummy clutter", "Target leakage (Q19-Q22) or global SMOTE"],
         ],
+        row_font_pt=9.8, hdr_font_pt=10.2, anim_step=0,
     )
 
-    lit_cards = [
-        ("Kroenke et al. (2009) & Lowe et al. (2010)", "Psychosomatics / J. Affective Disorders", "Validated ultra-brief PHQ-4 (PHQ-2 + GAD-2; cutoff >= 3) & severity bands (0-12).", ACCENT_CYAN),
-        ("Kroenke et al. (2001) & College Validations", "JGIM PMC1495268 | PMC10513116 | PMC12221267", "PHQ-2/PHQ-9 & GAD-7 college reliability (alpha > 0.89), yet static English clinical forms.", ACCENT_TEAL),
-        ("IJMR (2021) & BJPsych Int. (2024)", "PMC9210532 & PMC12022873", "70%-90% rural treatment gap & under-resourced campus counseling cells in India.", ACCENT_AMBER),
-        ("Indian J. Psychiatry (2025) & Tele-MANAS", "PMC12468826 & MoHFW (14416)", "Care-cascade attrition framework urging stepped-care digital triage via Tele-MANAS.", ACCENT_CORAL),
-        ("Chawla et al. (2002) & Breiman (2001)", "JAIR (SMOTE) & Machine Learning (RF)", "Minority oversampling inside CV folds + bagged tree ensembles for tabular surveys.", ACCENT_INDIGO),
-        ("Chen & Guestrin (2016) & Lundberg (2017)", "KDD (XGBoost) & NeurIPS (SHAP)", "Regularized boosting with Shapley attribution for transparent healthcare risk factors.", ACCENT_EMERALD),
-    ]
-    for idx, (auth, jour, desc, col) in enumerate(lit_cards):
-        row = idx // 3
-        col_i = idx % 3
-        lx = emu(0.5) + col_i * emu(4.18)
-        ly = emu(3.38) + row * emu(1.78)
-        s4.add_rect(
-            lx, ly, emu(3.96), emu(1.58),
-            fill=CARD_DARK, line=col, line_pt=1.1, radius=14000, animate=True,
-            text_runs=[
-                {"text": auth, "size": 12, "bold": True, "color": col, "after": 2},
-                {"text": jour, "size": 9.8, "bold": True, "color": TXT_DIM, "after": 4},
-                {"text": desc, "size": 10.8, "bold": False, "color": TXT_LIGHT, "after": 0},
-            ],
-        )
-    s4.notes_text = "Walk through the verified bibliography foundation: PHQ-4 clinical cutoffs (Kroenke 2009, Lowe 2010), Indian rural and college mental health literature (PMC9210532, PMC12022873, PMC12468826), and ML/XAI methodology (SMOTE, Random Forest, XGBoost, SHAP)."
+    # Right photo
+    px, py, pw, ph = fit_box(*media_dims["real_student_studying.jpg"], emu(9.45), emu(1.52), emu(3.33), emu(2.75))
+    s4.add_image("real_student_studying.jpg", px, py, pw, ph, anim_step=0, border_col=HAIRLINE, border_pt=0.75)
+    s4.add_rect(
+        emu(9.45), emu(4.32), emu(3.33), emu(0.55), fill=BG_SOFT, line=HAIRLINE, line_pt=0.5, valign="ctr", pad_lr=70000, anim_step=0,
+        text_runs=[{"text": "Mobile-first reality: non-metro learners rely on personal phones over clinical clinics.", "size": 9.0, "bold": False, "color": TXT_BODY, "line_spc": 110, "after": 0}],
+    )
+
+    # Bottom Research Gap Synthesis Banner (3 unsolved gaps unified)
+    s4.add_rect(
+        emu(0.55), emu(5.15), emu(12.23), emu(1.70), fill=BG_SOFT, line=NAVY, line_pt=1.2, valign="ctr", pad_lr=160000, pad_tb=90000, anim_step=1,
+        text_runs=[
+            {"text": "THREE CRITICAL RESEARCH GAPS IDENTIFIED FOR THIS PROJECT", "size": 9.8, "bold": True, "color": NAVY, "after": 5},
+            {"runs": [("Gap 1 (Zero-PII + Vernacular Gap): ", 10.8, True, CHARCOAL), ("No anonymous, login-free screening tool localizes full questions & options into Marathi and Hindi.", 10.5, False, TXT_BODY)], "after": 4},
+            {"runs": [("Gap 2 (Non-Clinical Leak-Free ML): ", 10.8, True, CHARCOAL), ("Existing surveys rarely predict PHQ-4 risk strictly from everyday Q1-Q18 lifestyle/barrier signals with fold-isolated SMOTE and SHAP.", 10.5, False, TXT_BODY)], "after": 4},
+            {"runs": [("Gap 3 (Stepped Tele-MANAS Bridge): ", 10.8, True, CHARCOAL), ("Probabilistic models lack deterministic safety overrides that route severe distress cleanly to Tele-MANAS (14416).", 10.5, False, TXT_BODY)], "after": 0},
+        ],
+    )
+    s4.notes_text = "Slide 4: Contrast the 4 existing approaches via native comparison table, then click to emphasize the 3 unsolved gaps bridging directly into our primary survey and ML design."
     slides.append(s4)
 
-    # -------------------------------------------------------------------------
-    # SLIDE 5: ZERO-LEAKAGE METHODOLOGY & PIPELINE
-    # -------------------------------------------------------------------------
-    s5 = SlideBuilder(5, BG_DARK, "push")
-    s5.add_image("xai_triage.jpg", 0, 0, SLIDE_W, SLIDE_H, animate=False, alpha_pct=18)
-    s5.add_nav_bar(2)
-    s5.add_slide_header("03 / Research Methodology", "Leak-Free Data Science & Clinical Safety Architecture", "Fixing sparse multi-select explosion (91 -> 51 features) and CV oversampling leakage.")
+    # =========================================================================
+    # SLIDE 5: OUR RESEARCH & FINDINGS (Consulting Chart + Key Callouts)
+    # =========================================================================
+    s5 = SlideBuilder(5, BG_WHITE, "fade")
+    s5.add_header_chrome(
+        5,
+        "05  Our Empirical Research & Findings",
+        "Our N = 169 Survey Reveals 65.1% High Risk and 81.1% Non-English Preference",
+        "Primary Data: 25-column Zero-PII Google Form (N = 170 collected -> 169 valid after dropping incomplete Row 117; 51 Rural, 42 Semi-Urban, 76 Urban; hybrid organic + n8n distribution).",
+    )
+    px, py, pw, ph = fit_box(*media_dims["fig_slide5_survey_findings.png"], emu(0.55), emu(1.48), emu(8.25), emu(4.55))
+    s5.add_image("fig_slide5_survey_findings.png", px, py, pw, ph, anim_step=0)
 
-    steps = [
-        ("1. Survey (N=169)", "25-col zero-PII Google Form (170 rows, 1 blank dropped).", ACCENT_CYAN),
-        ("2. PHQ-4 Target", "PHQ-2 + GAD-2 (Q19-Q22) -> Low / Mod / High. Dropped from X!", ACCENT_CORAL),
-        ("3. 51 Predictors", "Exact Q13/Q16/Q18 multi-select split + fixed encodings (Q1-Q18).", ACCENT_EMERALD),
-        ("4. SMOTE in CV", "StandardScaler + SMOTE inside 5-fold Stratified Pipeline.", ACCENT_AMBER),
-        ("5. XAI & Triage", "SHAP explanations + Tele-MANAS deterministic safety override.", ACCENT_INDIGO),
+    # Bottom concise methodology note under chart
+    s5.add_rect(
+        emu(0.55), emu(6.15), emu(8.25), emu(0.75), fill=BG_SOFT, line=HAIRLINE, line_pt=0.75, valign="ctr", pad_lr=110000, anim_step=0,
+        text_runs=[
+            {"runs": [("Statistical Methodology: ", 9.8, True, NAVY), ("PHQ-4 Ground Truth (PHQ2 >= 3 or GAD2 >= 3 = High Risk). Pearson Chi-Square & Kruskal-Wallis tests at alpha = 0.05 (Geography p = 0.090, V = 0.154 -> distress spans all regions).", 9.5, False, TXT_BODY)], "line_spc": 112, "after": 0},
+        ],
+    )
+
+    # Right Insight Callouts (stacked clean editorial numbers)
+    insights = [
+        (f"{st['non_english_lang_pct']}%", "Prefer Hinglish (44.4%) or Regional Marathi/Hindi (36.7%) over English-only tools", NAVY),
+        (f"{st['lack_clear_counselor_pct']}%", "Lack clear access to an active campus counselor (absent, unaware, or awkward)", TEAL),
+        ("21.3%", "Would turn to 'No One' during a severe emotional crisis (Q14 isolation signal)", CRIMSON),
+        ("+10.2 pp", "Higher 'No Local Counselors' barrier in Non-Metro vs. Urban (36.6% vs. 26.3%)", AMBER),
     ]
-    for i, (st_t, st_d, st_c) in enumerate(steps):
-        sx = emu(0.5) + i * emu(2.50)
+    iy = emu(1.52)
+    for stat_val, stat_desc, col in insights:
         s5.add_rect(
-            sx, emu(1.88), emu(2.32), emu(1.75),
-            fill=CARD_DARK, fill_alpha=94, line=st_c, line_pt=1.5, radius=16000, animate=True,
+            emu(9.05), iy, emu(3.73), emu(1.22), fill=BG_WHITE, line=HAIRLINE, line_pt=0.75, valign="ctr", pad_lr=120000, anim_step=1,
             text_runs=[
-                {"text": st_t, "size": 13, "bold": True, "color": st_c, "after": 5},
-                {"text": st_d, "size": 10.8, "bold": False, "color": TXT_LIGHT, "after": 0, "line_spc": 118},
+                {"text": stat_val, "size": 21, "bold": True, "color": col, "after": 2},
+                {"text": stat_desc, "size": 9.8, "bold": False, "color": TXT_BODY, "line_spc": 112, "after": 0},
             ],
         )
-
-    s5.add_rect(
-        emu(0.5), emu(3.92), emu(5.9), emu(2.95),
-        fill=CARD_ALT, fill_alpha=94, line=ACCENT_CYAN, line_pt=1.2, radius=16000, animate=True,
-        text_runs=[
-            {"text": "PHQ-4 Ground-Truth Clinical Rubric (Kroenke et al., 2009)", "size": 13, "bold": True, "color": ACCENT_CYAN, "after": 6},
-            {"text": "High Risk (Tier 2): PHQ-2 >= 3 OR GAD-2 >= 3  (N = 110, 65.09%)", "size": 11.5, "bold": True, "color": ACCENT_CORAL, "after": 4},
-            {"text": "Moderate Risk (Tier 1): Not High Risk AND PHQ-4 Total >= 3  (N = 39, 23.08%)", "size": 11.5, "bold": True, "color": ACCENT_AMBER, "after": 4},
-            {"text": "Low Risk (Tier 0): PHQ-4 Total <= 2  (N = 20, 11.83%)", "size": 11.5, "bold": True, "color": ACCENT_EMERALD, "after": 6},
-            {"text": "Strict Leakage Guard: Q19-Q22, Timestamp, Consent & Q23 are excluded from X.", "size": 10.8, "color": TXT_MUTED, "after": 0},
-        ],
-    )
-    s5.add_rect(
-        emu(6.65), emu(3.92), emu(6.15), emu(2.95),
-        fill=CARD_ALT, fill_alpha=94, line=ACCENT_TEAL, line_pt=1.2, radius=16000, animate=True,
-        text_runs=[
-            {"text": "Key Engineering Improvements Over Draft Notebook", "size": 13, "bold": True, "color": ACCENT_TEAL, "after": 6},
-            {"text": "1. Replaced synthetic 250-row test file with real 170-row survey CSV (169 valid).", "size": 11, "color": TXT_LIGHT, "after": 4},
-            {"text": "2. Replaced naive pd.get_dummies (91 sparse features) with 51 clean indicators.", "size": 11, "color": TXT_LIGHT, "after": 4},
-            {"text": "3. Moved SMOTE inside imblearn Pipeline during 5-fold Stratified CV (0% leakage).", "size": 11, "color": TXT_LIGHT, "after": 4},
-            {"text": "4. Note on Provenance: Includes organic student entries + n8n augmentation.", "size": 11, "color": TXT_MUTED, "after": 0},
-        ],
-    )
-    s5.notes_text = "Emphasize zero target leakage (Q19-Q22 only used for y, never in X) and leakage-free SMOTE inside StratifiedKFold Pipeline."
+        iy += emu(1.36)
+    s5.notes_text = "Slide 5: Walk through the 2-panel empirical survey figure (N=169): 72.5% High Risk in rural cohorts and leading stigma/parental/language barriers, then click to highlight the 4 critical findings."
     slides.append(s5)
 
-    # -------------------------------------------------------------------------
-    # SLIDE 6: EMPIRICAL SURVEY FINDINGS (FIG 1)
-    # -------------------------------------------------------------------------
-    s6 = SlideBuilder(6, BG_DARK, "wipe")
-    s6.add_nav_bar(3)
-    s6.add_slide_header("04 / Empirical Survey Findings", "Geographic & Psychometric Risk Distribution (N = 169)", "Distress spans all campuses, with Rural respondents showing the highest High-Risk share (72.5%).")
+    # =========================================================================
+    # SLIDE 6: PROPOSED SOLUTION (Objectives -> 4-Layer Solution Architecture)
+    # =========================================================================
+    s6 = SlideBuilder(6, BG_WHITE, "fade")
+    s6.add_header_chrome(
+        6,
+        "06  Proposed Solution",
+        "A Zero-PII, Multilingual ML Screening & Tele-MANAS Triage Framework Built from Q1-Q18",
+        "Scope Clarity: Implemented prototype provides anonymous non-clinical screening & deterministic helpline routing (clinical EHR storage excluded by design).",
+    )
 
+    # Left Column: Core Objectives Alignment
     s6.add_rect(
-        emu(0.5), emu(1.82), emu(4.85), emu(2.40),
-        fill=CARD_DARK, line=ACCENT_CYAN, line_pt=1.2, radius=16000, animate=True,
+        emu(0.55), emu(1.52), emu(4.05), emu(5.38), fill=BG_SOFT, line=NAVY, line_pt=1.0, pad_lr=140000, pad_tb=130000, anim_step=0,
         text_runs=[
-            {"text": "Cohort Breakdown (N = 169)", "size": 13, "bold": True, "color": ACCENT_CYAN, "after": 5},
-            {"text": "Urban / Metro: 76 (44.97%)  |  51 High, 16 Mod, 9 Low", "size": 11, "color": TXT_LIGHT, "after": 4},
-            {"text": "Rural / Taluka: 51 (30.18%)  |  37 High (72.5%), 7 Mod, 7 Low", "size": 11, "color": TXT_LIGHT, "after": 4},
-            {"text": "Semi-Urban: 42 (24.85%)  |  22 High, 16 Mod, 4 Low", "size": 11, "color": TXT_LIGHT, "after": 4},
-            {"text": "Academic Levels: 46.7% PG (MCA/MBA) | 53.3% UG", "size": 11, "color": TXT_MUTED, "after": 0},
+            {"text": "PROJECT OBJECTIVES", "size": 10, "bold": True, "color": NAVY, "after": 8},
+            {"runs": [("O1  Quantify Barriers: ", 10.5, True, CHARCOAL), ("Measure stigma, cost, language & counselor gaps across cohorts.", 10.2, False, TXT_BODY)], "line_spc": 115, "after": 7},
+            {"runs": [("O2  Zero-Leakage Schema: ", 10.5, True, CHARCOAL), ("Engineer 51 clean Q1-Q18 predictors; drop Q19-Q22 completely from X.", 10.2, False, TXT_BODY)], "line_spc": 115, "after": 7},
+            {"runs": [("O3  Fold-Isolated ML: ", 10.5, True, CHARCOAL), ("Benchmark LR, SVM, RF & XGBoost with SMOTE inside CV folds.", 10.2, False, TXT_BODY)], "line_spc": 115, "after": 7},
+            {"runs": [("O4  SHAP Explainability: ", 10.5, True, CHARCOAL), ("Identify actionable non-clinical risk drivers transparently.", 10.2, False, TXT_BODY)], "line_spc": 115, "after": 7},
+            {"runs": [("O5  Safe Vernacular App: ", 10.5, True, CHARCOAL), ("Deploy EN/MR/HI Streamlit triage wired to Tele-MANAS (14416).", 10.2, False, TXT_BODY)], "line_spc": 115, "after": 0},
         ],
     )
-    s6.add_rect(
-        emu(0.5), emu(4.42), emu(4.85), emu(2.55),
-        fill=CARD_ALT, line=ACCENT_AMBER, line_pt=1.2, radius=16000, animate=True,
-        text_runs=[
-            {"text": "Mean Distress & Lifestyle Indicators", "size": 13, "bold": True, "color": ACCENT_AMBER, "after": 5},
-            {"text": f"PHQ-2 Depression Mean: {st['phq2_mean']} / 6.0", "size": 11.2, "color": WHITE, "after": 3},
-            {"text": f"GAD-2 Anxiety Mean: {st['gad2_mean']} / 6.0  |  PHQ-4: {st['phq4_mean']} / 12", "size": 11.2, "color": WHITE, "after": 3},
-            {"text": f"Academic / Placement Pressure: {st['acad_pressure_mean']} / 10", "size": 11.2, "color": TXT_LIGHT, "after": 3},
-            {"text": f"Financial Stress: {st['fin_stress_mean']} / 10  |  Sleep: {st['sleep_mean']} hrs/day", "size": 11.2, "color": TXT_LIGHT, "after": 0},
-        ],
-    )
-    fw, fh = media_dims["fig1.png"]
-    fx, fy, f_w, f_h = fit_box(fw, fh, emu(5.62), emu(1.88), emu(7.10), emu(5.00))
-    s6.add_rect(emu(5.55), emu(1.82), emu(7.25), emu(5.15), fill=WHITE, line=ACCENT_CYAN, line_pt=1.5, radius=16000, animate=True)
-    s6.add_image("fig1.png", fx, fy, f_w, f_h, animate=True)
-    s6.notes_text = "Point to Figure 7.1 from Colab: 72.5% of Rural respondents screened High Risk, compared to 67.1% Urban and 52.4% Semi-Urban (55.03% non-metro sample overall)."
+
+    # Right Zone: 4 Horizontal Solution Pillars answering Gaps 1-3 cleanly
+    layers = [
+        ("01", "Zero-PII Anonymous Check-In (Addresses Stigma & DPDPA 2023)", "Collects zero names, emails, roll numbers, or phone numbers. In-memory vector computation with zero database persistence.", NAVY, BG_WHITE),
+        ("02", "Full EN / Marathi / Hindi Localization (Addresses 81.1% Vernacular Gap)", "Canonical English feature keys decoupled via format_func display mapping across all 18 prompts, dropdowns, sliders & risk tips.", TEAL, BG_WHITE),
+        ("03", "Leak-Free 51-Feature ML + TreeExplainer SHAP (Addresses Leakage Drafts)", "Collapses 91 noisy multi-select dummies into 51 deterministic Q1-Q18 features; pairs RF pipeline with SHAP attribution.", NAVY, BG_WHITE),
+        ("04", "Bidirectional Clinical Safety Guardrails (Addresses Tele-MANAS Bridge)", "Deterministically escalates severe stress + low sleep (<=5h) or isolation to High Risk (Tele-MANAS 14416) while calibrating healthy profiles.", CRIMSON, BG_RED_SOFT),
+    ]
+    ly = emu(1.52)
+    for num, ltitle, lbody, lcol, lbg in layers:
+        s6.add_rect(
+            emu(4.90), ly, emu(0.65), emu(1.20), fill=lcol, valign="ctr", pad_lr=0, anim_step=1,
+            text_runs=[{"text": num, "size": 15, "bold": True, "color": WHITE, "align": "ctr", "after": 0}],
+        )
+        s6.add_rect(
+            emu(5.55), ly, emu(7.23), emu(1.20), fill=lbg, line=HAIRLINE, line_pt=0.75, valign="ctr", pad_lr=130000, anim_step=1,
+            text_runs=[
+                {"text": ltitle, "size": 12.0, "bold": True, "color": lcol, "after": 3},
+                {"text": lbody, "size": 10.5, "bold": False, "color": CHARCOAL, "line_spc": 114, "after": 0},
+            ],
+        )
+        ly += emu(1.39)
+    s6.notes_text = "Slide 6: Connect objectives O1-O5 directly to our 4 solution layers, explaining how Zero-PII, trilingual support, 51 non-clinical features, and deterministic Tele-MANAS overrides solve Gaps 1-3."
     slides.append(s6)
 
-    # -------------------------------------------------------------------------
-    # SLIDE 7: HELP-SEEKING BARRIERS & PLATFORM DEMAND (FIG 2)
-    # -------------------------------------------------------------------------
-    s7 = SlideBuilder(7, BG_DARK, "fade")
-    s7.add_nav_bar(3)
-    s7.add_slide_header("05 / Barrier & Feature Analysis", "Help-Seeking Barriers & Student Platform Preferences", "Stigma, parental disclosure fear, language disconnect, and lack of local counselors drive avoidance.")
+    # =========================================================================
+    # SLIDE 7: SYSTEM ARCHITECTURE & WORKFLOW (Native Editable Progressive Flow)
+    # =========================================================================
+    s7 = SlideBuilder(7, BG_WHITE, "fade")
+    s7.add_header_chrome(
+        7,
+        "07  System Architecture & Workflow",
+        "End-to-End Architecture Isolates Offline SMOTE Training from Ephemeral Online Triage",
+        "Source: model/feature_engineering.py (296 lines), model/train_pipeline.py (371 lines), app/app.py (441 lines). RAM-only inference.",
+    )
 
-    s7.add_rect(
-        emu(0.5), emu(1.82), emu(4.95), emu(2.55),
-        fill=CARD_DARK, line=ACCENT_CORAL, line_pt=1.2, radius=16000, animate=True,
-        text_runs=[
-            {"text": "Top Structural & Social Barriers (Q16)", "size": 13, "bold": True, "color": ACCENT_CORAL, "after": 5},
-            {"text": "1. Social Stigma ('Log Kya Kahenge'): 37.87% (64/169)", "size": 11, "color": WHITE, "after": 3},
-            {"text": "2. Fear of Parents / Faculty Knowing: 36.69% (62/169)", "size": 11, "color": WHITE, "after": 3},
-            {"text": "3. Language Barrier (Formal English): 36.09% (61/169)", "size": 11, "color": WHITE, "after": 3},
-            {"text": "4. No Local Counselors: 36.56% Non-Metro vs 26.32% Urban (+10.24 pp)", "size": 11, "color": ACCENT_AMBER, "after": 3},
-            {"text": "5. High Therapy Cost & Doubt: 32.54% each", "size": 11, "color": TXT_MUTED, "after": 0},
-        ],
-    )
-    s7.add_rect(
-        emu(0.5), emu(4.52), emu(4.95), emu(2.45),
-        fill=CARD_ALT, line=ACCENT_EMERALD, line_pt=1.2, radius=16000, animate=True,
-        text_runs=[
-            {"text": "Most Requested Digital Features (Q18)", "size": 13, "bold": True, "color": ACCENT_EMERALD, "after": 5},
-            {"text": "100% Anonymous Self-Check (No login): 47.34% (80/169)", "size": 11, "color": WHITE, "after": 3},
-            {"text": "Judgment-Free AI Chat Companion: 45.56% (77/169)", "size": 11, "color": TXT_LIGHT, "after": 3},
-            {"text": "2-Min Exam Relaxation Audio/Exercises: 43.20% (73/169)", "size": 11, "color": TXT_LIGHT, "after": 3},
-            {"text": "Marathi / Hindi / Hinglish Support: 41.42% (70/169)", "size": 11, "color": TXT_LIGHT, "after": 3},
-            {"text": "One-Tap Tele-MANAS (37.28%) | Low-Data App (34.32%)", "size": 11, "color": TXT_MUTED, "after": 0},
-        ],
-    )
-    fw2, fh2 = media_dims["fig2.png"]
-    fx2, fy2, fw_2, fh_2 = fit_box(fw2, fh2, emu(5.72), emu(1.88), emu(7.00), emu(5.00))
-    s7.add_rect(emu(5.65), emu(1.82), emu(7.15), emu(5.15), fill=WHITE, line=ACCENT_EMERALD, line_pt=1.5, radius=16000, animate=True)
-    s7.add_image("fig2.png", fx2, fy2, fw_2, fh_2, animate=True)
-    s7.notes_text = "Highlight the +10.24 percentage point gap in 'No Local Counselors nearby' (36.56% Rural/Semi-Urban vs. 26.32% Urban) and strong demand for login-free anonymity (47.34%) and vernacular support (41.42%)."
+    # Track 1 Label (Offline)
+    s7.add_rect(emu(0.55), emu(1.48), emu(12.23), emu(0.26), pad_lr=0, pad_tb=0, anim_step=0,
+                text_runs=[{"text": "TRACK A  |  OFFLINE TRAINING, LEAKAGE PREVENTION & XAI PIPELINE", "size": 9.5, "bold": True, "color": NAVY, "after": 0}])
+
+    off_boxes = [
+        ("1. Data & PHQ-4 Labels", "Google Form CSV (N=169)\nQ1-Q18 Predictors\nQ19-Q22 -> Risk_Level y\nDrops Timestamp/PII", NAVY, BG_SOFT),
+        ("2. Feature Engineering", "feature_engineering.py\n51 Clean Features\nExact Multi-Select Flags\nAssert Zero PHQ-4 in X", TEAL, BG_TEAL_SOFT),
+        ("3. 5-Fold Stratified CV", "80/20 Split (135 / 34)\nInside Pipeline Only:\nStandardScaler + SMOTE\nLR, SVM, RF, XGBoost", NAVY, BG_SOFT),
+        ("4. Artifacts & SHAP", "best_pipeline.pkl (RF)\nxgboost_optimized.pkl\nmodel_columns.pkl (51)\nTreeExplainer SHAP Top-12", TEAL, BG_TEAL_SOFT),
+    ]
+    bx = emu(0.55)
+    bw = emu(2.72)
+    bh = emu(1.95)
+    bgap = emu(0.45)
+    for i, (btitle, btxt, bcol, bfill) in enumerate(off_boxes):
+        # Header cap + body
+        s7.add_rect(bx, emu(1.80), bw, emu(0.42), fill=bcol, valign="ctr", anim_step=0,
+                    text_runs=[{"text": btitle, "size": 11, "bold": True, "color": WHITE, "align": "ctr", "after": 0}])
+        s7.add_rect(bx, emu(2.22), bw, bh - emu(0.42), fill=bfill, line=bcol, line_pt=0.9, valign="ctr", pad_lr=90000, anim_step=0,
+                    text_runs=[{"text": btxt, "size": 10, "bold": False, "color": CHARCOAL, "align": "ctr", "line_spc": 122, "after": 0}])
+        if i < 3:
+            s7.add_line(bx + bw + emu(0.05), emu(2.75), bgap - emu(0.10), 0, color=NAVY, width_pt=1.5, tail_arrow=True, anim_step=0)
+        bx += bw + bgap
+
+    # Divider + Track 2 Label (Online)
+    s7.add_line(emu(0.55), emu(3.98), emu(9.65), 0, color=HAIRLINE, width_pt=0.75, anim_step=1)
+    s7.add_rect(emu(0.55), emu(4.08), emu(9.0), emu(0.26), pad_lr=0, pad_tb=0, anim_step=1,
+                text_runs=[{"text": "TRACK B  |  ONLINE EPHEMERAL INFERENCE & BIDIRECTIONAL SAFETY OVERRIDE (RAM-ONLY)", "size": 9.5, "bold": True, "color": TEAL, "after": 0}])
+
+    # Vertical connector from Box 4 (x=10.06..12.78, center ~11.42) down cleanly to Online Box 2
+    s7.add_line(emu(11.42), emu(3.77), 0, emu(0.60), color=TEAL, width_pt=1.5, tail_arrow=True, anim_step=1)
+    s7.add_rect(emu(9.72), emu(3.84), emu(1.62), emu(0.32), fill=BG_WHITE, pad_lr=20000, anim_step=1,
+                text_runs=[{"text": "Load .pkl Once", "size": 8.5, "bold": True, "color": TEAL, "align": "r", "after": 0}])
+
+    # Online 3-stage workflow: Step 1 (Input) -> Step 2 (Model & Safety Guardrails) -> Step 3 (Output)
+    on_specs = [
+        (1, emu(0.55), emu(3.65), "5. Multilingual UI (app/app.py)", "Sidebar Language: EN | Marathi | Hindi\n18 Non-Clinical Inputs (Q1-Q18)\nformat_func keeps model keys intact", NAVY, BG_WHITE),
+        (2, emu(4.65), emu(4.05), "6. Inference + evaluate_safety_override()", "build_single_response_vector() [51]\nRF predict_proba() -> [P0, P1, P2]\nUpward: Stress >= 8 & Sleep <= 5h -> Tier 2\nDownward: Healthy Profile -> Tier 0", AMBER, BG_AMBER_SOFT),
+        (3, emu(9.15), emu(3.63), "7. Stepped-Care Response UI", "st.html() Animated Result Cards\nModel Confidence Progress Bars\nGuided 4-7-8 Breathing Cadence\nOne-Tap Tele-MANAS (14416)", CRIMSON, BG_RED_SOFT),
+    ]
+    for step_g, ox, ow, otitle, otxt, ocol, ofill in on_specs:
+        s7.add_rect(ox, emu(4.42), ow, emu(0.42), fill=ocol, valign="ctr", anim_step=step_g,
+                    text_runs=[{"text": otitle, "size": 11, "bold": True, "color": WHITE, "align": "ctr", "after": 0}])
+        s7.add_rect(ox, emu(4.84), ow, emu(1.62), fill=ofill, line=ocol, line_pt=1.0, valign="ctr", pad_lr=90000, anim_step=step_g,
+                    text_runs=[{"text": otxt, "size": 10, "bold": False, "color": CHARCOAL, "align": "ctr", "line_spc": 122, "after": 0}])
+
+    s7.add_line(emu(4.25), emu(5.45), emu(0.35), 0, color=NAVY, width_pt=1.6, tail_arrow=True, anim_step=2)
+    s7.add_line(emu(8.75), emu(5.45), emu(0.35), 0, color=CRIMSON, width_pt=1.6, tail_arrow=True, anim_step=3)
+
+    # Compliance Bar
+    s7.add_rect(emu(0.55), emu(6.58), emu(12.23), emu(0.42), fill=BG_PANEL, line=HAIRLINE, line_pt=0.75, valign="ctr", anim_step=3,
+                text_runs=[{"text": "Zero-Persistence Privacy Guarantee: Zero SQL writes, zero cookies, non-diagnostic wellness disclaimer displayed on every result.", "size": 9.5, "bold": True, "color": NAVY, "align": "ctr", "after": 0}])
+    s7.notes_text = "Slide 7: Animate sequentially from Offline Track A -> Click 1 Online Multilingual UI -> Click 2 ML & Safety Guardrail processing -> Click 3 Stepped-Care Tele-MANAS output."
     slides.append(s7)
 
-    # -------------------------------------------------------------------------
-    # SLIDE 8: ML MODEL BENCHMARKING & CONFUSION MATRIX (FIG 3 & FIG 4)
-    # -------------------------------------------------------------------------
-    s8 = SlideBuilder(8, BG_DARK, "cover")
-    s8.add_nav_bar(4)
-    s8.add_slide_header("06 / Machine Learning Benchmark", "Supervised Classifier Comparison & Confusion Matrix", "Strict zero-leakage evaluation on 51 non-clinical predictors (n_train = 135, n_test = 34).")
+    # =========================================================================
+    # SLIDE 8: IMPLEMENTATION (Tech Stack + 3 Real Chrome UI Screenshots)
+    # =========================================================================
+    s8 = SlideBuilder(8, BG_WHITE, "fade")
+    s8.add_header_chrome(
+        8,
+        "08  Implementation & Real Product Screenshots",
+        "Full English, Marathi, and Hindi Prototype Deployed with Animated Safety Triage",
+        "All screenshots captured directly from live containerized Streamlit prototype (http://localhost:8501) during Chrome DevTools QA.",
+    )
 
-    # Benchmark Matrix Card
-    def fmt_ml_row(label: str, mname: str) -> str:
-        c = cv_b[mname]
-        t = te_b[mname]
-        c_acc = c.get("CV Acc", c.get("cv_accuracy_mean", 0.0))
-        c_wf1 = c.get("CV F1-Weighted", c.get("cv_f1_weighted_mean", 0.0))
-        t_acc = t.get("Test Acc", t.get("test_accuracy", 0.0))
-        t_auc = t.get("Test ROC-AUC", t.get("test_roc_auc_ovr_weighted", 0.0))
-        return f"{label}  CV Acc: {c_acc:.4f} | CV W-F1: {c_wf1:.4f} | Test Acc: {t_acc:.4f} | AUC: {t_auc:.4f}"
-
-    rows_ml = [
-        fmt_ml_row("Logistic Regression    ", "Logistic Regression"),
-        fmt_ml_row("SVM (RBF Kernel)       ", "SVM (RBF Kernel)"),
-        fmt_ml_row("Random Forest (Winner) ", "Random Forest"),
-        fmt_ml_row("XGBoost (Baseline)     ", "XGBoost"),
-        f"Tuned XGBoost (Grid)    Test Acc: {tx['test_accuracy']:.4f} | Test W-F1: {tx['test_f1_weighted']:.4f} | OvR AUC: {tx['test_roc_auc_ovr_weighted']:.4f} | High-Risk Recall: 90.91%",
-    ]
+    # Left Column: Concise Tech Stack & Implemented Capabilities
     s8.add_rect(
-        emu(0.5), emu(1.80), emu(12.3), emu(1.92),
-        fill=CARD_DARK, line=ACCENT_CYAN, line_pt=1.3, radius=14000, animate=True,
+        emu(0.55), emu(1.52), emu(3.25), emu(5.38), fill=BG_SOFT, line=HAIRLINE, line_pt=0.75, pad_lr=130000, pad_tb=130000, anim_step=0,
         text_runs=[
-            {"text": "5-Fold Stratified CV (SMOTE Inside Folds) & Held-Out Test Summary", "size": 12.5, "bold": True, "color": ACCENT_CYAN, "after": 5},
-            {"text": rows_ml[0], "size": 10.5, "color": TXT_MUTED, "after": 2},
-            {"text": rows_ml[1], "size": 10.5, "color": TXT_MUTED, "after": 2},
-            {"text": rows_ml[2], "size": 10.8, "bold": True, "color": ACCENT_EMERALD, "after": 2},
-            {"text": rows_ml[3], "size": 10.5, "color": TXT_MUTED, "after": 2},
-            {"text": rows_ml[4], "size": 10.8, "bold": True, "color": ACCENT_AMBER, "after": 0},
+            {"text": "IMPLEMENTED STACK", "size": 9.8, "bold": True, "color": NAVY, "after": 6},
+            {"text": "  • Runtime: Python 3.12-slim + Docker Compose (isolated runtime).", "size": 10.0, "bold": False, "color": CHARCOAL, "line_spc": 114, "after": 5},
+            {"text": "  • ML & XAI: scikit-learn, imbalanced-learn, XGBoost, SciPy, SHAP.", "size": 10.0, "bold": False, "color": CHARCOAL, "line_spc": 114, "after": 5},
+            {"text": "  • Frontend: Streamlit st.html() with pure-CSS fade, bar-grow & 4-7-8 breathing animations.", "size": 10.0, "bold": False, "color": CHARCOAL, "line_spc": 114, "after": 5},
+            {"text": "  • Localization: app/translations.py (419 lines) translating all headings, Q1-Q18 & options.", "size": 10.0, "bold": False, "color": CHARCOAL, "line_spc": 114, "after": 10},
+            {"text": "KEY ENGINEERING FIXES", "size": 9.8, "bold": True, "color": TEAL, "after": 5},
+            {"text": "  • Migrated HTML cards from st.markdown to st.html() (zero raw markup).", "size": 9.8, "bold": False, "color": TXT_BODY, "line_spc": 114, "after": 4},
+            {"text": "  • Bidirectional guardrails fix 65% base-rate skew without missing crises.", "size": 9.8, "bold": False, "color": TXT_BODY, "line_spc": 114, "after": 0},
         ],
     )
 
-    fw3, fh3 = media_dims["fig3.png"]
-    fx3, fy3, fw_3, fh_3 = fit_box(fw3, fh3, emu(0.55), emu(3.92), emu(6.00), emu(3.05))
-    s8.add_rect(emu(0.50), emu(3.88), emu(6.10), emu(3.15), fill=WHITE, line=ACCENT_CYAN, line_pt=1.2, radius=14000, animate=True)
-    s8.add_image("fig3.png", fx3, fy3, fw_3, fh_3, animate=True)
-
-    fw4, fh4 = media_dims["fig4.png"]
-    fx4, fy4, fw_4, fh_4 = fit_box(fw4, fh4, emu(6.80), emu(3.92), emu(5.95), emu(3.05))
-    s8.add_rect(emu(6.75), emu(3.88), emu(6.05), emu(3.15), fill=WHITE, line=ACCENT_AMBER, line_pt=1.2, radius=14000, animate=True)
-    s8.add_image("fig4.png", fx4, fy4, fw_4, fh_4, animate=True)
-    s8.notes_text = "Explain honestly why non-clinical accuracy is 70.59% (RF) and AUC is 0.6381 (Tuned XGBoost, catching 20 of 22 High-Risk students at 90.91% recall): without leaking PHQ-4 items, pure lifestyle/barrier predictors show moderate signal, motivating our hybrid safety override."
+    # Right 3 Real Chrome Screenshots with Editorial Annotations (staggered progressive reveal)
+    shots = [
+        (1, "ui_form_english.png", emu(4.02), "1. Zero-PII Form & Privacy Notice", "Collects Q1-Q18 lifestyle/barrier context only."),
+        (2, "ui_form_hindi.png", emu(7.02), "2. Live Marathi / Hindi Switching", "Full Devanagari questions & multi-select chips."),
+        (3, "ui_result_high_risk.png", emu(10.02), "3. Safety Override & Tele-MANAS", "Animated confidence bars + clickable tel:14416."),
+    ]
+    for step_g, fname, sx, cap_t, cap_s in shots:
+        px, py, pw, ph = fit_box(*media_dims[fname], sx, emu(1.52), emu(2.76), emu(3.85))
+        s8.add_image(fname, px, py, pw, ph, anim_step=step_g, border_col=NAVY, border_pt=1.0)
+        s8.add_rect(
+            sx, py + ph + emu(0.14), emu(2.76), emu(0.95), fill=BG_SOFT, line=HAIRLINE, line_pt=0.75, valign="ctr", pad_lr=80000, anim_step=step_g,
+            text_runs=[
+                {"text": cap_t, "size": 9.8, "bold": True, "color": NAVY, "after": 3},
+                {"text": cap_s, "size": 8.9, "bold": False, "color": TXT_BODY, "line_spc": 112, "after": 0},
+            ],
+        )
+    s8.notes_text = "Slide 8: Present implemented tech stack, then click sequentially through the 3 authentic Chrome screenshots captured from http://localhost:8501: English form, Hindi Devanagari localization, and High-Risk safety triage."
     slides.append(s8)
 
-    # -------------------------------------------------------------------------
-    # SLIDE 9: SHAP EXPLAINABILITY (FIG 5)
-    # -------------------------------------------------------------------------
-    s9 = SlideBuilder(9, BG_DARK, "fade")
-    s9.add_nav_bar(4)
-    s9.add_slide_header("07 / Explainable AI (SHAP)", "Top Non-Clinical Drivers of High Mental Health Risk", "TreeExplainer Shapley attribution reveals which lifestyle and barrier signals drive risk predictions.")
+    # =========================================================================
+    # SLIDE 9: RESULTS, EVALUATION, LIMITATIONS & FUTURE SCOPE
+    # =========================================================================
+    s9 = SlideBuilder(9, BG_WHITE, "fade")
+    s9.add_header_chrome(
+        9,
+        "09  Results, Evaluation & Limitations",
+        "Random Forest Leads Accuracy (70.59%), XGBoost Captures 90.91% High Risk",
+        "Verified via 5-fold Stratified CV with SMOTE in pipeline (n_train=135), held-out test set (n=34), 8/8 unit tests & Chrome QA.",
+    )
 
-    shap_top = metrics["top_shap_high_risk_features"][:8]
-    shap_runs = [{"text": "Top 8 Mean |SHAP| Predictors (Class 2: High Risk)", "size": 12.5, "bold": True, "color": ACCENT_TEAL, "after": 6}]
-    for r_i, item in enumerate(shap_top, 1):
-        shap_runs.append({"text": f"#{r_i}  {item['feature']}: {item['mean_abs_shap']:.4f}", "size": 11.2, "bold": r_i <= 3, "color": WHITE if r_i <= 3 else TXT_LIGHT, "after": 3})
-    s9.add_rect(emu(0.5), emu(1.82), emu(5.15), emu(3.55), fill=CARD_DARK, line=ACCENT_TEAL, line_pt=1.3, radius=16000, animate=True, text_runs=shap_runs)
+    # Top Left: Benchmark Table
+    s9.add_table(
+        emu(0.55), emu(1.50), emu(6.25), emu(2.55),
+        [emu(2.25), emu(0.95), emu(1.00), emu(1.00), emu(1.05)],
+        ["Classifier (51 Features)", "CV Acc", "CV W-F1", "Test Acc", "Test AUC"],
+        [
+            ["Logistic Regression", f"{cv_b['Logistic Regression']['cv_accuracy_mean']:.4f}", f"{cv_b['Logistic Regression']['cv_f1_weighted_mean']:.4f}", f"{te_b['Logistic Regression']['test_accuracy']:.4f}", f"{te_b['Logistic Regression']['test_roc_auc_ovr_weighted']:.4f}"],
+            ["SVM (RBF Kernel)", f"{cv_b['SVM (RBF Kernel)']['cv_accuracy_mean']:.4f}", f"{cv_b['SVM (RBF Kernel)']['cv_f1_weighted_mean']:.4f}", f"{te_b['SVM (RBF Kernel)']['test_accuracy']:.4f}", f"{te_b['SVM (RBF Kernel)']['test_roc_auc_ovr_weighted']:.4f}"],
+            ["Random Forest (Primary)", f"{cv_b['Random Forest']['cv_accuracy_mean']:.4f}", f"{cv_b['Random Forest']['cv_f1_weighted_mean']:.4f}", f"{te_b['Random Forest']['test_accuracy']:.4f}", f"{te_b['Random Forest']['test_roc_auc_ovr_weighted']:.4f}"],
+            ["XGBoost (Baseline)", f"{cv_b['XGBoost']['cv_accuracy_mean']:.4f}", f"{cv_b['XGBoost']['cv_f1_weighted_mean']:.4f}", f"{te_b['XGBoost']['test_accuracy']:.4f}", f"{te_b['XGBoost']['test_roc_auc_ovr_weighted']:.4f}"],
+            ["XGBoost (GridSearchCV)", "-", "-", f"{tx['test_accuracy']:.4f}", f"{tx['test_roc_auc_ovr_weighted']:.4f}"],
+        ],
+        row_font_pt=9.3, hdr_font_pt=9.5, anim_step=0,
+    )
 
+    # Key Testing & Class Metrics Callout under Table
     s9.add_rect(
-        emu(0.5), emu(5.52), emu(5.15), emu(1.45),
-        fill=CARD_ALT, line=ACCENT_CYAN, line_pt=1.1, radius=14000, animate=True,
+        emu(0.55), emu(4.18), emu(6.25), emu(0.95), fill=BG_TEAL_SOFT, line=TEAL, line_pt=0.9, valign="ctr", pad_lr=110000, anim_step=0,
         text_runs=[
-            {"text": "Actionable XAI Interpretation", "size": 11.5, "bold": True, "color": ACCENT_CYAN, "after": 3},
-            {"text": "Physical exercise frequency (Q8), language barrier (Q16), lightweight app need (Q18), stigma, and financial stress dominate predictions, directly informing personalized tips.", "size": 10.5, "color": TXT_MUTED, "after": 0},
+            {"runs": [("Tuned XGBoost High-Risk Recall: ", 10.5, True, TEAL), ("90.91% (20/22 caught, F1 = 0.7547).", 10.5, False, CHARCOAL)], "after": 3},
+            {"runs": [("Verification Suite: ", 10.5, True, NAVY), ("8/8 automated Python tests passing + live Chrome QA (0 console errors across 103 requests).", 10.0, False, TXT_BODY)], "after": 0},
         ],
     )
 
-    fw5, fh5 = media_dims["fig5.png"]
-    fx5, fy5, fw_5, fh_5 = fit_box(fw5, fh5, emu(5.90), emu(1.88), emu(6.85), emu(5.00))
-    s9.add_rect(emu(5.85), emu(1.82), emu(6.95), emu(5.15), fill=WHITE, line=ACCENT_TEAL, line_pt=1.5, radius=16000, animate=True)
-    s9.add_image("fig5.png", fx5, fy5, fw_5, fh_5, animate=True)
-    s9.notes_text = "Walk through the SHAP beeswarm plot (Figure 7.5): low exercise days (blue dots on the right) push positively toward High Risk, while language barriers and stigma also positively contribute."
+    # Top Right: White-theme SHAP Chart
+    px, py, pw, ph = fit_box(*media_dims["fig_slide9_shap.png"], emu(7.05), emu(1.48), emu(5.73), emu(3.68))
+    s9.add_image("fig_slide9_shap.png", px, py, pw, ph, anim_step=1)
+
+    # Bottom 2-Column Editorial Strip: Limitations vs Future Scope
+    s9.add_rect(
+        emu(0.55), emu(5.30), emu(5.95), emu(1.65), fill=BG_SOFT, line=HAIRLINE, line_pt=0.75, pad_lr=120000, pad_tb=90000, anim_step=2,
+        text_runs=[
+            {"text": "HONEST LIMITATIONS", "size": 9.5, "bold": True, "color": CRIMSON, "after": 4},
+            {"text": "• Modest sample (N=169) & Low-Risk imbalance (11.8%; n=4 test support -> 0.00 recall).\n• Hybrid data provenance (organic + n8n simulation rows).\n• Non-diagnostic Q1-Q18 triage cannot substitute psychiatric diagnosis.", "size": 9.5, "bold": False, "color": TXT_BODY, "line_spc": 115, "after": 0},
+        ],
+    )
+    s9.add_rect(
+        emu(6.80), emu(5.30), emu(5.98), emu(1.65), fill=BG_SOFT, line=HAIRLINE, line_pt=0.75, pad_lr=120000, pad_tb=90000, anim_step=2,
+        text_runs=[
+            {"text": "FUTURE SCOPE (UNIMPLEMENTED ROADMAP)", "size": 9.5, "bold": True, "color": NAVY, "after": 4},
+            {"text": "• Expand organic rural multi-university sampling to N > 1,000 across Maharashtra.\n• Offline-capable Marathi & Hindi PWA 2-minute relaxation audio modules.\n• Prospective semester-long clinical concordance study vs. full PHQ-9/GAD-7.", "size": 9.5, "bold": False, "color": TXT_BODY, "line_spc": 115, "after": 0},
+        ],
+    )
+    s9.notes_text = "Slide 9: Explain why Random Forest won overall CV W-F1 (0.5700) & Test Acc (70.59%), XGBoost excelled at High-Risk Recall (90.91%), SHAP showed exercise & language barriers, and state honest limitations."
     slides.append(s9)
 
-    # -------------------------------------------------------------------------
-    # SLIDE 10: MULTILINGUAL PROTOTYPE & SAFETY ARCHITECTURE
-    # -------------------------------------------------------------------------
-    s10 = SlideBuilder(10, BG_DARK, "push")
-    s10.add_image("hero_cover.jpg", 0, 0, SLIDE_W, SLIDE_H, animate=False, alpha_pct=15)
-    s10.add_nav_bar(5)
-    s10.add_slide_header("08 / Live Prototype", "Multilingual Streamlit App & Bidirectional Safety Guardrails", "Dockerized zero-PII screening prototype (`app/app.py`) running on http://localhost:8501.")
+    # =========================================================================
+    # SLIDE 10: CONCLUSION, KEY CONTRIBUTIONS & VERIFIED REFERENCES
+    # =========================================================================
+    s10 = SlideBuilder(10, BG_WHITE, "fade")
+    s10.add_header_chrome(
+        10,
+        "10  Conclusion & Verified References",
+        "Bridging Campus Mental Health Gaps via Privacy-First, Vernacular ML",
+        "Group 12 MCA Project Defense  |  DES's NMITD, University of Mumbai  |  All code, datasets, metrics & report verified.",
+    )
 
-    demo_cards = [
-        ("Full EN / MR / HI Localization", "All 18 questions (Q1-Q18), dropdown/slider options, sleep units, risk banners, and tips translate dynamically via format_func without altering model keys.", ACCENT_CYAN),
-        ("Bidirectional Hybrid Triage", "Combines Random Forest (`best_pipeline.pkl`) with protective Low-Risk calibration (preventing 65% base-rate false alarms) and acute crisis escalation.", ACCENT_EMERALD),
-        ("Animated Result & Breathing UX", "Native st.html() renders fade-slide cards, animated probability bars, tailored lifestyle micro-actions, and a guided 4-7-8 calming breath animation.", ACCENT_AMBER),
-        ("One-Tap Indian Helplines", "High-Risk and Safety Override states surface clickable tel: cards for Tele-MANAS (14416 / 1800-891-4416), Vandrevala (+91 9999 666 555), and iCall (9152987821).", ACCENT_CORAL),
+    # 3 Editorial Pillars separated by crisp vertical hairlines (no clunky card grid)
+    pillars = [
+        ("01  EMPIRICAL INSIGHT", "Stigma (37.9%), counselor access gaps (60.95%), crisis isolation (21.3%), and non-English comfort (81.1%) are widespread across Indian campuses.", NAVY),
+        ("02  LEAK-FREE ML + XAI", "51 Q1-Q18 predictors with fold-isolated SMOTE achieved 70.59% accuracy (RF) and 90.91% High-Risk recall (XGBoost), led by Exercise & Language SHAP.", TEAL),
+        ("03  SAFE MULTILINGUAL APP", "Full EN/MR/HI Zero-PII Streamlit screening with bidirectional clinical overrides routes distressed students to Tele-MANAS (14416).", CRIMSON),
     ]
-    for idx, (dt, dd, dc) in enumerate(demo_cards):
-        row = idx // 2
-        col_i = idx % 2
-        dx = emu(0.5) + col_i * emu(6.28)
-        dy = emu(1.85) + row * emu(1.92)
+    px_pos = emu(0.55)
+    pw_col = emu(3.85)
+    for i, (pttl, pbod, pcol) in enumerate(pillars):
+        s10.add_line(px_pos, emu(1.58), pw_col, 0, color=pcol, width_pt=2.5, anim_step=0)
         s10.add_rect(
-            dx, dy, emu(6.02), emu(1.72),
-            fill=CARD_DARK, fill_alpha=93, line=dc, line_pt=1.4, radius=16000, animate=True,
+            px_pos, emu(1.72), pw_col, emu(1.75), pad_lr=40000, pad_tb=40000, anim_step=0,
             text_runs=[
-                {"text": dt, "size": 14, "bold": True, "color": dc, "after": 6},
-                {"text": dd, "size": 11.5, "color": TXT_LIGHT, "after": 0, "line_spc": 122},
+                {"text": pttl, "size": 11.0, "bold": True, "color": pcol, "after": 5},
+                {"text": pbod, "size": 10.5, "bold": False, "color": CHARCOAL, "line_spc": 120, "after": 0},
             ],
         )
+        if i < 2:
+            s10.add_line(px_pos + pw_col + emu(0.16), emu(1.58), 0, emu(1.85), color=HAIRLINE, width_pt=0.6, anim_step=0)
+        px_pos += emu(4.18)
 
+    # Verified References & Media Attributions Block
     s10.add_rect(
-        emu(0.5), emu(5.78), emu(12.3), emu(1.10),
-        fill=CARD_ALT, fill_alpha=95, line=ACCENT_TEAL, line_pt=1.2, radius=14000, animate=True,
+        emu(0.55), emu(3.55), emu(12.23), emu(2.48), fill=BG_SOFT, line=HAIRLINE, line_pt=0.75, valign="ctr", pad_lr=140000, pad_tb=90000, anim_step=1,
         text_runs=[
-            {"text": "Zero-PII & Reproducibility Stack", "size": 12, "bold": True, "color": ACCENT_TEAL, "after": 3},
-            {"text": "Python 3.12 Docker Container | Zero Names/Emails/Phones Stored | Shared 51-Feature Encoder (model/feature_engineering.py)", "size": 11.5, "color": WHITE, "after": 0},
+            {"text": "VERIFIED RESEARCH, NEWS & AUTHENTIC IMAGE SOURCES", "size": 9.2, "bold": True, "color": NAVY, "after": 4},
+            {"text": "• Kroenke et al. (2009), Psychosomatics 50(6), DOI: 10.1016/S0033-3182(09)70864-3; Lowe et al. (2010), J. Affect. Disord., DOI: 10.1016/j.jad.2009.06.019.", "size": 8.6, "bold": False, "color": TXT_BODY, "after": 2},
+            {"text": "• Cherian et al. (2024/2025), Indian J. Psychol. Med., DOI: 10.1177/02537176241244775; The Hindu (May 16, 2024): thehindu.com/.../article68182740.ece.", "size": 8.6, "bold": False, "color": TXT_BODY, "after": 2},
+            {"text": "• Murthy (2017), Indian J. Psychiatry; Mathur et al. (2024, PMC12022873); Jaisoorya (2021, PMC9210532); Debnath et al. (2025, PMC12468826).", "size": 8.6, "bold": False, "color": TXT_BODY, "after": 2},
+            {"text": "• Suhas et al. (2026), Br. J. Psychiatry, DOI: 10.1192/bjp.2026.10733; MoHFW Tele-MANAS (telemanas.mohfw.gov.in) & PIB releases (2024-2026).", "size": 8.6, "bold": False, "color": TXT_BODY, "after": 2},
+            {"text": "• Chawla et al. (2002), JAIR; Chen & Guestrin (2016), KDD; Lundberg & Lee (2017), NeurIPS; Collins et al. (2024, BMJ TRIPOD+AI); MHCA 2017 & DPDPA 2023.", "size": 8.6, "bold": False, "color": TXT_BODY, "after": 2},
+            {"text": "• Photos (Wikimedia Commons): University of Mumbai Fort Campus (CC BY 4.0); Adithanar College Classroom (CC0); India Student Studying (CC BY-SA 3.0).", "size": 8.6, "bold": False, "color": TXT_MUTED, "after": 0},
         ],
     )
-    s10.notes_text = "Describe how the live demo solved the 65% High-Risk class-imbalance skew via bidirectional hybrid guardrails, and verified Marathi, Hindi, and English rendering end-to-end in Chrome."
+
+    # Minimal Keynote Thank-You Strip
+    s10.add_rect(
+        emu(0.55), emu(6.18), emu(12.23), emu(0.75), fill=NAVY, valign="ctr", pad_lr=180000, anim_step=2,
+        text_runs=[{
+            "runs": [
+                ("Thank You  |  Questions & Live Prototype Walkthrough     ", 14.5, True, WHITE),
+                ("Shreyash Bhosale (2018173) • Harsh Kadam (2018163) • Namira Mulla (2018165)", 10.5, False, BG_PANEL),
+            ],
+            "align": "ctr", "after": 0,
+        }],
+    )
+    s10.notes_text = "Slide 10: Conclude with the 3 core contributions, acknowledge all peer-reviewed/news/Wikimedia sources transparently, and invite questions from the NMITD evaluation panel."
     slides.append(s10)
 
-    # -------------------------------------------------------------------------
-    # SLIDE 11: TESTING & HYPOTHESIS TESTING
-    # -------------------------------------------------------------------------
-    s11 = SlideBuilder(11, BG_DARK, "wipe")
-    s11.add_nav_bar(6)
-    s11.add_slide_header("09 / Testing & Statistical Inference", "Automated Prototype Verification & Chi-Square Hypothesis Tests", "Combining rigorous software/Chrome QA with transparent non-parametric statistical inference.")
+    assert len(slides) <= 10, f"Exceeded strict 10-slide limit: {len(slides)}"
 
-    s11.add_rect(
-        emu(0.5), emu(1.82), emu(5.85), emu(5.10),
-        fill=CARD_DARK, line=ACCENT_EMERALD, line_pt=1.3, radius=16000, animate=True,
-        text_runs=[
-            {"text": "Software, ML & Live Chrome QA (All Passed)", "size": 13.5, "bold": True, "color": ACCENT_EMERALD, "after": 8},
-            {"text": "1. Zero-Leakage Schema Check: 51 columns verified; zero Q19-Q23 items in X.", "size": 11, "color": WHITE, "after": 5},
-            {"text": "2. Docker Unit Suite: 7/7 tests passed (Low=0, Mod=1, High=2, translations).", "size": 11, "color": WHITE, "after": 5},
-            {"text": "3. Headless Streamlit AppTest: Verified English -> Marathi -> Submit cleanly.", "size": 11, "color": WHITE, "after": 5},
-            {"text": "4. Live Chrome QA (103 HTTP 200/304): Zero JS errors, clean st.html() cards.", "size": 11, "color": WHITE, "after": 5},
-            {"text": "5. OOXML Report & Parity Checks: 12 chapters, 11 tables, 5 Colab charts verified.", "size": 11, "color": TXT_MUTED, "after": 0},
-        ],
-    )
-    s11.add_rect(
-        emu(6.55), emu(1.82), emu(6.25), emu(5.10),
-        fill=CARD_ALT, line=ACCENT_INDIGO, line_pt=1.3, radius=16000, animate=True,
-        text_runs=[
-            {"text": "Statistical Hypothesis Testing (N = 169, alpha = 0.05)", "size": 13.5, "bold": True, "color": ACCENT_INDIGO, "after": 8},
-            {"text": f"Region (3-tier) vs. PHQ-4 Risk: chi2 = {tests['geo_vs_risk_chi2']['chi2']}, p = {tests['geo_vs_risk_chi2']['p_value']} (V = {tests['geo_vs_risk_chi2']['cramers_v']})", "size": 11, "color": WHITE, "after": 5},
-            {"text": f"Region vs. PHQ-4 Total (Kruskal-Wallis): H = {tests['geo_kruskal_phq4']['H']}, p = {tests['geo_kruskal_phq4']['p_value']}", "size": 11, "color": WHITE, "after": 5},
-            {"text": f"Non-Metro vs. Counselor Access: chi2 = {tests['non_metro_vs_counselor_access']['chi2']}, p = {tests['non_metro_vs_counselor_access']['p_value']}", "size": 11, "color": WHITE, "after": 5},
-            {"text": f"No Local Counselors Barrier: chi2 = {tests['barrier_tests']['Barrier_NoLocalCounselor']['chi2']}, p = {tests['barrier_tests']['Barrier_NoLocalCounselor']['p_value']} (36.6% vs 26.3%)", "size": 11, "color": ACCENT_AMBER, "after": 8},
-            {"text": "Honest Interpretation: At N=169, p > 0.05 shows psychological distress (88.2% Mod+High) & stigma (37.9%) cut across BOTH non-metro and urban campuses.", "size": 10.8, "color": TXT_MUTED, "after": 0},
-        ],
-    )
-    s11.notes_text = "Examiners appreciate scientific honesty: explain that p > 0.05 at N=169 shows distress and stigma are widespread across metro and non-metro colleges alike, while non-metro students report a +10.24% descriptive gap in local counselor availability."
-    slides.append(s11)
-
-    # -------------------------------------------------------------------------
-    # SLIDE 12: CONCLUSION, IMPLICATIONS & FUTURE SCOPE
-    # -------------------------------------------------------------------------
-    s12 = SlideBuilder(12, BG_DARK, "fade")
-    s12.add_image("hero_cover.jpg", 0, 0, SLIDE_W, SLIDE_H, animate=False, alpha_pct=28)
-    s12.add_nav_bar(7)
-    s12.add_slide_header("10 / Conclusion & Impact", "Key Takeaways, Sector Impact & Future Scope", "Transforming reactive campus crisis response into anonymous, vernacular early screening.")
-
-    pillars = [
-        ("Empirical Conclusion", "81.07% prefer regional/Hinglish tools, 60.95% lack clear campus counseling, and 65.09% screened High Risk on PHQ-4 (Rural 72.5%).", ACCENT_CYAN),
-        ("Sector Impact", "Zero-PII kiosks bridge rural college gaps at near-zero cost while routing urgent cases directly to India's Tele-MANAS (14416).", ACCENT_EMERALD),
-        ("Future Roadmap", "Scale to N >= 1,000 organic multi-university responses, package offline Marathi/Hindi PWA audio modules, & validate longitudinal PHQ-4.", ACCENT_AMBER),
-    ]
-    for i, (pt, pd_txt, pc) in enumerate(pillars):
-        px = emu(0.5) + i * emu(4.18)
-        s12.add_rect(
-            px, emu(1.85), emu(3.96), emu(2.75),
-            fill=CARD_DARK, fill_alpha=93, line=pc, line_pt=1.5, radius=16000, animate=True,
-            text_runs=[
-                {"text": pt, "size": 14, "bold": True, "color": pc, "after": 6},
-                {"text": pd_txt, "size": 11.5, "color": TXT_LIGHT, "after": 0, "line_spc": 122},
-            ],
-        )
-
-    s12.add_rect(
-        emu(0.5), emu(4.92), emu(8.6), emu(1.88),
-        fill=CARD_ALT, fill_alpha=94, line=ACCENT_TEAL, line_pt=1.3, radius=16000, animate=True,
-        text_runs=[
-            {"text": "Thank You!  Questions & Live Demo", "size": 22, "bold": True, "color": WHITE, "after": 4},
-            {"text": "Shreyash Bhosale (2018173)  |  Harsh Kadam (2018163)  |  Namira Mulla (2018165)", "size": 12, "bold": True, "color": ACCENT_CYAN, "after": 3},
-            {"text": "Guide: Dr. Ruchi Gupta  |  GitHub: github.com/dev-shreyash/ML_Reasearch  |  Live App: localhost:8501", "size": 11, "color": TXT_MUTED, "after": 0},
-        ],
-    )
-    s12.add_rect(
-        emu(9.35), emu(5.32), emu(3.45), emu(0.95),
-        fill=ACCENT_CYAN, line=WHITE, line_pt=1.0, radius=45000, valign="ctr", jump_slide=2, animate=True,
-        text_runs=[{"text": "<- Back to Navigator Hub", "size": 13, "bold": True, "color": BG_DARK, "align": "ctr", "after": 0}],
-    )
-    s12.notes_text = "Summarize empirical findings, sector-wide impact with Tele-MANAS, and future scaling to N>=1000 organic students. Invite questions and use 'Back to Navigator Hub' to jump to any slide requested by examiners."
-    slides.append(s12)
-
-    # Assemble complete OOXML .pptx archive
-    parts = static_package_parts(len(slides), media_files)
+    pkg_parts = static_package_parts(len(slides), media_files)
     for sb in slides:
-        parts[f"ppt/slides/slide{sb.slide_num}.xml"] = sb.render_slide_xml()
-        parts[f"ppt/slides/_rels/slide{sb.slide_num}.xml.rels"] = sb.render_rels_xml()
-        parts[f"ppt/notesSlides/notesSlide{sb.slide_num}.xml"] = sb.render_notes_xml()
-        parts[f"ppt/notesSlides/_rels/notesSlide{sb.slide_num}.xml.rels"] = (
-            f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="{REL_NS}">'
-            f'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster" Target="../notesMasters/notesMaster1.xml"/>'
-            f'<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="../slides/slide{sb.slide_num}.xml"/>'
-            f'</Relationships>'
-        ).encode("utf-8")
+        i = sb.slide_num
+        pkg_parts[f"ppt/slides/slide{i}.xml"] = sb.render_slide_xml()
+        pkg_parts[f"ppt/slides/_rels/slide{i}.xml.rels"] = sb.render_rels_xml()
+        pkg_parts[f"ppt/notesSlides/notesSlide{i}.xml"] = sb.render_notes_xml()
 
     out_pptx = root_dir / "docs" / "MCA_Research_Presentation.pptx"
-    with zipfile.ZipFile(out_pptx, "w", zipfile.ZIP_DEFLATED) as zout:
-        for name, data in parts.items():
-            zout.writestr(name, data)
+    with zipfile.ZipFile(out_pptx, "w", zipfile.ZIP_DEFLATED) as zf:
+        for name, data in pkg_parts.items():
+            zf.writestr(name, data)
     print(f"Generated {out_pptx} ({out_pptx.stat().st_size} bytes, {len(slides)} slides)")
 
 

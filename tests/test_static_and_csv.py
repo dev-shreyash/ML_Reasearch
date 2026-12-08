@@ -7,6 +7,8 @@ import csv
 import json
 from pathlib import Path
 import unittest
+import xml.etree.ElementTree as ET
+import zipfile
 
 
 BASE_DIR = Path(__file__).resolve().parents[1]
@@ -20,6 +22,7 @@ class TestStaticAndCSVParity(unittest.TestCase):
             "app/app.py",
             "app/translations.py",
             "docs/build_report_from_template.py",
+            "docs/report_content.py",
             "docs/build_presentation.py",
             "tests/test_prototype.py",
         ]:
@@ -39,6 +42,45 @@ class TestStaticAndCSVParity(unittest.TestCase):
             data = p.read_bytes()
             self.assertTrue(data.startswith(b"\x89PNG\r\n\x1a\n"), f"Invalid PNG header in {p}")
             self.assertGreater(len(data), 10000, f"Figure {i} too small")
+
+        for i, name in enumerate([
+            "fig6_system_architecture.png",
+            "fig7_phq4_distribution.png",
+            "fig8_demographics_coping.png",
+            "fig9_lifestyle_coping.png",
+            "fig10_counselor_features.png",
+            "fig11_correlation_heatmap.png",
+        ], 6):
+            p = BASE_DIR / "docs" / "report_figures" / name
+            self.assertTrue(p.exists(), f"Missing {p}")
+            data = p.read_bytes()
+            self.assertTrue(data.startswith(b"\x89PNG\r\n\x1a\n"), f"Invalid PNG header in {p}")
+            self.assertGreater(len(data), 10000, f"Report figure {i} too small")
+
+    def test_final_report_docx_structure_and_three_certificates(self) -> None:
+        docx_path = BASE_DIR / "docs" / "MCA_Research_Report_Final.docx"
+        pdf_path = BASE_DIR / "docs" / "MCA_Research_Report_Final.pdf"
+        self.assertTrue(docx_path.exists())
+        self.assertTrue(pdf_path.exists())
+        w_ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+        with zipfile.ZipFile(docx_path, "r") as zf:
+            for entry in zf.namelist():
+                if entry.endswith(".xml") or entry.endswith(".rels"):
+                    ET.fromstring(zf.read(entry))
+            doc_bytes = zf.read("word/document.xml")
+            self.assertNotIn(b"ManasSetu", doc_bytes)
+            self.assertNotIn(b"\xe2\x80\x94", doc_bytes)
+            doc_tree = ET.fromstring(doc_bytes)
+            for p in doc_tree.iter(f"{w_ns}p"):
+                ch = list(p)
+                pprs = [c for c in ch if c.tag == f"{w_ns}pPr"]
+                if pprs:
+                    self.assertIs(ch[0], pprs[0], "w:pPr must be the first child of w:p")
+            full_text = "".join(t.text or "" for t in doc_tree.iter(f"{w_ns}t"))
+            self.assertEqual(full_text.count("PROJECT CERTIFICATE"), 3)
+            self.assertNotIn("`", full_text)
+            for seat in ("2018173", "2018163", "2018165"):
+                self.assertIn(seat, full_text)
 
     def test_colab_metrics_match_raw_csv(self) -> None:
         summary = json.loads((BASE_DIR / "model" / "artifacts" / "metrics_summary.json").read_text(encoding="utf-8"))
